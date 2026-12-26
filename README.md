@@ -1,5 +1,16 @@
 # mpkg
 
+## Install from this checkout
+
+Install Moil and add it to PATH first. On supported native targets run
+`sh install.sh` with the assembler and linker available. On Windows run
+`.\install.ps1` to build and install the portable bytecode client.
+Both install into `~/.local` by default. Add its `bin` directory to PATH
+and check `mpkg --help`. Override the directory and compiler with
+`PREFIX` and `MOIL` on POSIX or `-Prefix` and `-Compiler` on Windows.
+
+## Overview
+
 The preview package manager and project driver for Moi. Moil can compile a
 prepared project offline without mpkg. Use a matching Moil distribution
 that includes the standard library, checked process capture and file helpers.
