@@ -1,6 +1,6 @@
 # mpkg
 
-Manage Moi packages and project dependencies. This repository owns the
+Manage Moi packages and project dependencies. This directory contains the
 native client, dependency solver, manifests, lock verification, source
 cache, registry transports and CGI service. All application code is Moi.
 
@@ -10,12 +10,13 @@ Use the native ARM64 Moil preview with byte conversion and registry host
 operations. Set MOIL to an absolute path when testing a staged compiler.
 
 ```sh
-make test
-make install PREFIX="$HOME/.local"
-mpkg --help
+make -C native test
+make -C native install PREFIX="$HOME/.local/share/mpkg-native"
+"$HOME/.local/share/mpkg-native/bin/mpkg" --help
 ```
 
-Run `mpkg` directly in the project directory for all package and dependency
+Run these commands from the repository root. The separate prefix preserves the
+SDK launcher on PATH. Use the full native executable path for publication
 operations. Moil reads pinned sources offline during builds.
 
 | Command | Purpose |
