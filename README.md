@@ -1,5 +1,11 @@
 # mpkg
 
+The SDK client installs a local MON/MlBC pair with `mpkg install File.mon`.
+For GitHub publication and the native library tools, see the
+[native client](native/README.md). Build it separately with `make -C native test`
+using a compiler with the native host ABI. Its integration tests write only
+to an isolated registry.
+
 ## Install from this checkout
 
 Install Moil and add it to PATH first. On supported native targets run

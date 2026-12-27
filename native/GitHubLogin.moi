@@ -1,0 +1,300 @@
+package mpkg
+import mpkg.RegistryOrigin
+import mpkg.RegistryStore
+import mpkg.RegistryHttp
+import mpkg.ProjectText
+import mpkg.PackageCatalog
+import mpkg.PackageDigest
+import mpkg.CompiledLibrary
+import moilang.library.runtime.Runtime
+import moilang.library.io.Console
+
+// The Worker checks GitHub tokens in memory. The CGI service instead
+// issues its own opaque sessions. Never write GitHub credentials to disk.
+class GitHubLogin {
+    private method capture(program: string, args: string[], input: string): string {
+        let text = ProjectText()
+        var command = textBytes(program)
+        var i = 0
+        while i < args.len() {
+            command.push(0)
+            text.appendBytes(command,textBytes(args[i]))
+            i = i + 1
+        }
+        var header: int[] = [67]
+        var size = command.len()
+        i = 0
+        while i < 4 { header.push(size % 256); size = size / 256; i = i + 1 }
+        var result = textBytes(registryIO(bytesText(header) + bytesText(command) + input))
+        if result.len() == 0 || result.pop() != 0 { return "" }
+        while result.len() > 0 && (result[result.len()-1] == 10 || result[result.len()-1] == 13) { result.pop() }
+        return bytesText(result)
+    }
+
+    private method post(url: string, body: string): string {
+        return capture("/usr/bin/curl",["-q","--silent","--fail","--globoff","--max-time","25","--data-binary","@-","--url",url],body)
+    }
+
+    private method safe(value: string, minimum: int, maximum: int): bool {
+        let bytes = textBytes(value)
+        if bytes.len() < minimum || bytes.len() > maximum { return false }
+        var i = 0
+        while i < bytes.len() {
+            let c = bytes[i]
+            if (c < 48 || c > 57) && (c < 65 || c > 90) && (c < 97 || c > 122) && c != 45 && c != 95 { return false }
+            i = i + 1
+        }
+        return true
+    }
+
+    private method intText(value: int): string {
+        if value < 10 { return bytesText([48 + value]) }
+        return intText(value / 10) + bytesText([48 + value % 10])
+    }
+
+    private method number(value: string): int {
+        let bytes = textBytes(value)
+        if bytes.len() == 0 || bytes.len() > 10 { return -1 }
+        var result = 0
+        var i = 0
+        while i < bytes.len() {
+            if bytes[i] < 48 || bytes[i] > 57 { return -1 }
+            result = result * 10 + bytes[i] - 48
+            i = i + 1
+        }
+        return result
+    }
+
+    private method field(body: string, key: string): string {
+        let catalog = PackageCatalog()
+        let pairs = catalog.split(body,38)
+        var i = 0
+        while i < pairs.len() {
+            let pair = catalog.split(pairs[i],61)
+            if pair.len() == 2 && pair[0] == key { return pair[1] }
+            i = i + 1
+        }
+        return ""
+    }
+
+    // Only the top-level numeric id returned by GitHub identifies an owner.
+    // Skip strings and nested objects so profile text cannot supply this id.
+    public method account(profile: string): string {
+        let data = textBytes(profile)
+        let text = ProjectText()
+        var depth = 0
+        var i = 0
+        while i < data.len() {
+            let c = data[i]
+            i = i + 1
+            if c == 123 || c == 91 { depth = depth + 1 }
+            if c == 125 || c == 93 { depth = depth - 1 }
+            if c == 34 {
+                let start = i
+                while i < data.len() && data[i] != 34 {
+                    if data[i] == 92 { i = i + 1 }
+                    i = i + 1
+                }
+                if i >= data.len() { return "" }
+                i = i + 1
+                if depth == 1 && i == start + 3 && data[start] == 105 && data[start+1] == 100 {
+                    while i < data.len() && text.isSpace(data[i]) { i = i + 1 }
+                    if i < data.len() && data[i] == 58 {
+                        i = i + 1
+                        while i < data.len() && text.isSpace(data[i]) { i = i + 1 }
+                        let first = i
+                        while i < data.len() && data[i] >= 48 && data[i] <= 57 { i = i + 1 }
+                        if first == i || data[first] == 48 || i - first > 20 { return "" }
+                        let id = bytesText(text.slice(data,first,i-first))
+                        while i < data.len() && text.isSpace(data[i]) { i = i + 1 }
+                        if i < data.len() && (data[i] == 44 || data[i] == 125) { return id }
+                        return ""
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
+    private method sessionPath(directory: string, token: string): string {
+        let digest = PackageDigest()
+        return directory + "/.session-" + digest.digest(textBytes(token))
+    }
+
+    public method owner(directory: string, token: string): string {
+        if !safe(token,64,64) || Runtime.environment("MPKG_GITHUB_CLIENT_ID") == "" { return "" }
+        let store = RegistryStore()
+        let catalog = PackageCatalog()
+        let fields = catalog.split(store.contents(sessionPath(directory,token)),32)
+        if fields.len() != 2 { return "" }
+        let issued = number(fields[1])
+        let now = number(capture("/bin/date",["+%s"],""))
+        if issued <= 0 || now < issued || now - issued >= 86400 { return "" }
+        return "github:" + fields[0]
+    }
+
+    public method revoke(directory: string, token: string): bool {
+        let store = RegistryStore()
+        let path = sessionPath(directory,token)
+        return safe(token,64,64) && Runtime.fileExists(path) && store.replace(path,[10])
+    }
+
+    public method device(client: string): string {
+        if !safe(client,8,128) { return "" }
+        let response = post("https://github.com/login/device/code","client_id=" + client)
+        let deviceCode = field(response,"device_code")
+        let code = field(response,"user_code")
+        let delay = field(response,"interval")
+        let lifetime = field(response,"expires_in")
+        if !safe(deviceCode,40,40) || !safe(code,6,16) || number(delay) <= 0 || number(lifetime) <= 0 { return "" }
+        return deviceCode + " " + code + " " + delay + " " + lifetime
+    }
+
+    private method exchange(client: string, code: string): string {
+        if !safe(client,8,128) || !safe(code,40,40) { return "" }
+        let response = post("https://github.com/login/oauth/access_token","client_id=" + client + "&device_code=" + code + "&grant_type=urn:ietf:params:oauth:grant-type:device_code")
+        let problem = field(response,"error")
+        if problem == "authorization_pending" || problem == "slow_down" || problem == "access_denied" || problem == "expired_token" { return problem }
+        let access = field(response,"access_token")
+        if !safe(access,20,256) || field(response,"token_type") != "bearer" { return "" }
+        if field(response,"scope") != "" { return "" }
+        return access
+    }
+
+    public method authorize(directory: string, client: string, code: string): string {
+        let access = exchange(client,code)
+        if !safe(access,20,256) { return access }
+        let profile = capture("/usr/bin/curl",["-q","--silent","--fail","--max-time","20","--header","@-","--url","https://api.github.com/user"],"Authorization: Bearer " + access + "\n")
+        let id = account(profile)
+        if id == "" { return "" }
+        let token = capture("/usr/bin/openssl",["rand","-hex","32"],"")
+        let issued = capture("/bin/date",["+%s"],"")
+        let store = RegistryStore()
+        if !safe(token,64,64) || number(issued) <= 0 || !store.replace(sessionPath(directory,token),textBytes(id + " " + issued)) { return "" }
+        return token
+    }
+
+    private method folder(): string { return Runtime.environment("HOME") + "/.moilang/auth" }
+
+    private method credential(registry: string): string {
+        let digest = PackageDigest()
+        return folder() + "/" + digest.digest(textBytes(registry))
+    }
+
+    public method load(registry: string): bool {
+        if Runtime.environment("HOME") == "" { return false }
+        let store = RegistryStore()
+        let token = store.contents(credential(registry))
+        if !safe(token,64,64) { return false }
+        var status = envChange("MOIL_REGISTRY_TOKEN=" + token)
+        return status.len() > 0 && status.pop() == 0
+    }
+
+    private method error(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    // The reviewed publication endpoint is separate from the CGI binary API.
+    public method workerBase(registry: string): string {
+        let origin = RegistryOrigin()
+        if registry != origin.base() { return "" }
+        return origin.base() + "/v1"
+    }
+
+    public method publicationPath(name: string, version: string, commit: string): string {
+        let catalog = PackageCatalog()
+        let hash = textBytes(commit)
+        if !catalog.validName(name) || catalog.version(version,false) < 0 || hash.len() != 40 { return "" }
+        var i = 0
+        while i < hash.len() {
+            let digit = hash[i]
+            if (digit < 48 || digit > 57) && (digit < 97 || digit > 102) { return "" }
+            i = i + 1
+        }
+        return "/publish/" + name + "/" + version + "/" + commit
+    }
+
+    private method submit(base: string, path: string, access: string): int {
+        let text = ProjectText()
+        if !text.startsWith(textBytes(access),textBytes("gho_")) || !safe(access,24,254) {
+            return error("expected the dedicated GitHub OAuth application without scopes")
+        }
+        if path == "" {
+            Console.printline("GitHub authorization verified. Publication signs in for one request at a time.")
+            return 0
+        }
+        // curl reads the credential from stdin. No redirects, request body,
+        // ambient registry token or client secret participate in this protocol.
+        let status = capture("/usr/bin/curl",["-q","--silent","--globoff","--proto","=https","--max-time","30","--header","@-","--request","POST","--output","/dev/null","--write-out","%{http_code}","--url",base + path],"Authorization: Bearer " + access + "\n")
+        if status == "202" { Console.printline("Queued for review. The release is not public yet."); return 0 }
+        if status == "400" { return error("check the public commit, package and version") }
+        if status == "401" { return error("the registry rejected the GitHub application or token") }
+        if status == "403" { return error("this GitHub account is not an approved owner of this package") }
+        if status == "409" { return error("request or release already exists") }
+        if status == "503" { return error("registry authentication unavailable") }
+        return error("publication request failed, HTTP " + status)
+    }
+
+    public method review(registry: string, path: string): int {
+        let base = workerBase(registry)
+        let client = Runtime.environment("GITHUB_CLIENT_ID")
+        if base == "" || !safe(client,8,128) { return error("set GITHUB_CLIENT_ID from the registry operator") }
+        Console.printline("GitHub authorization for " + base + path)
+        return poll(base,client,path,device(client))
+    }
+
+    public method login(registry: string, logout: bool): int {
+        if workerBase(registry) != "" {
+            if logout { Console.printline("No Worker credentials stored"); return 0 }
+            return review(registry,"")
+        }
+        let transport = RegistryHttp()
+        let runner = CompiledLibrary()
+        if !transport.permitted(registry) || Runtime.environment("HOME") == "" { return error("a trusted registry and HOME are required") }
+        if logout {
+            if !load(registry) { return error("no saved session for this registry") }
+            var output: int[] = []
+            let status = transport.request(registry,"/v1/github/logout","logout",output)
+            if runner.launch("/bin/rm",["-f",credential(registry)]) != 0 { return error("cannot remove saved credential") }
+            if status != 200 { return error("removed local login, server revocation unconfirmed") }
+            Console.printline("Signed out")
+            return 0
+        }
+        return poll(registry,"","",post(registry + "/v1/github/device","start"))
+    }
+
+    private method poll(registry: string, client: string, path: string, challenge: string): int {
+        let catalog = PackageCatalog()
+        let runner = CompiledLibrary()
+        let fields = catalog.split(challenge,32)
+        if fields.len() != 4 || !safe(fields[0],40,40) || !safe(fields[1],6,16) { return error("GitHub login unavailable on this registry") }
+        var delay = number(fields[2])
+        var remaining = number(fields[3])
+        if delay < 1 || delay > 60 || remaining < 1 || remaining > 1800 { return error("invalid device authorization interval") }
+        Console.printline("Open https://github.com/login/device and enter " + fields[1])
+        while remaining >= delay {
+            let start = number(capture("/bin/date",["+%s"],""))
+            if start <= 0 || runner.launch("/bin/sleep",[intText(delay)]) != 0 { return error("login interrupted") }
+            var reply = ""
+            if client == "" { reply = post(registry + "/v1/github/poll",fields[0]) }
+            else { reply = exchange(client,fields[0]) }
+            let elapsed = number(capture("/bin/date",["+%s"],"")) - start
+            if elapsed > delay { remaining = remaining - elapsed } else { remaining = remaining - delay }
+            if reply == "slow_down" { delay = delay + 5 }
+            else if reply != "authorization_pending" {
+                if reply == "access_denied" || reply == "expired_token" { return error(reply) }
+                if client != "" { return submit(registry,path,reply) }
+                if !safe(reply,64,64) { return error("GitHub authorization failed") }
+                let store = RegistryStore()
+                if runner.launch("/bin/mkdir",["-p",folder()]) != 0 || runner.launch("/bin/chmod",["700",folder()]) != 0 ||
+                   !store.replace(credential(registry),textBytes(reply)) || runner.launch("/bin/chmod",["600",credential(registry)]) != 0 {
+                    return error("cannot protect registry credential")
+                }
+                Console.printline("Signed in with GitHub for 24 hours")
+                return 0
+            }
+        }
+        return error("GitHub code expired")
+    }
+}

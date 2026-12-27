@@ -1,0 +1,120 @@
+package mpkg
+
+import mpkg.PackageDigest
+import mpkg.PackageCatalog
+import mpkg.LibraryRegistry
+import mpkg.ProjectProperties
+import mpkg.ProjectReport
+import mpkg.ProjectText
+import mpkg.RegistryStore
+import moilang.library.io.Console
+import moilang.library.runtime.Runtime
+
+// The package client handles files and processes. Only the compiler reads
+// method bindings, checks declarations and relocates MlBC instructions.
+class CompiledLibrary {
+    private method error(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    public method launch(program: string, args: string[]): int {
+        let text = ProjectText()
+        var request = textBytes(program)
+        var i = 0
+        while i < args.len() {
+            request.push(0)
+            text.appendBytes(request, textBytes(args[i]))
+            i = i + 1
+        }
+        var result = runProgram(bytesText(request))
+        if result.len() != 2 || result.pop() != 0 { return error("cannot launch " + program) }
+        return result.pop()
+    }
+
+    public method install(path: string): int {
+        let text = ProjectText()
+        let input = textBytes(path)
+        if input.len() <= 4 || !text.same(text.slice(input, input.len() - 4, 4), textBytes(".mon")) { return error("expected a .mon file") }
+        let source = bytesText(text.slice(input, 0, input.len() - 4)) + ".mlbc"
+        if !Runtime.fileExists(path) || !Runtime.fileExists(source) { return error("missing .mon or .mlbc file") }
+        let dictionary = readBytes(path)
+        let image = readBytes(source)
+        return installPair(dictionary, image, "")
+    }
+
+    public method installPair(dictionary: int[], image: int[], root: string): int {
+        let text = ProjectText()
+        let store = RegistryStore()
+        let digest = PackageDigest()
+        let home = Runtime.environment("HOME")
+        if home == "" || !Runtime.fileExists("moislang.properties") { return error("expected HOME and a project directory") }
+        let imageId = digest.digest(image)
+        if dictionary.len() < 78 || !text.startsWith(dictionary, [77,79,78,1,0]) ||
+           (dictionary[5] != 2 && dictionary[5] != 3) || !text.startsWith(image, [77,76,66,67,1,0,0,0]) ||
+           !text.same(text.slice(dictionary, 13, 64), textBytes(imageId)) { return error("invalid MON/MlBC pair") }
+        let pin = digest.digest(dictionary)
+        let cache = home + "/.moilang/mlbc"
+        if launch("/bin/mkdir", ["-p", "libs", cache]) != 0 { return error("cannot create library directories") }
+        if !store.lock("libs") { return error("cannot lock libs") }
+        let lock = "libs/mon.lock"
+        let pins = textBytes(store.contents(lock))
+        var i = 0
+        let catalog = PackageCatalog()
+        let releases = LibraryRegistry()
+        var updated: int[] = []
+        var known = false
+        while i < pins.len() {
+            if i + 65 > pins.len() || pins[i + 64] != 10 { return error("invalid libs/mon.lock") }
+            let previous = bytesText(text.slice(pins, i, 64))
+            if !catalog.validFile("MON",previous) { return error("invalid dictionary pin") }
+            var keep = true
+            if previous == pin { known = true }
+            else if root != "" {
+                let path = "libs/" + previous + ".mon"
+                if !Runtime.fileExists(path) { return error("missing pinned dictionary") }
+                let old = readBytes(path)
+                if digest.digest(old) != previous { return error("corrupt pinned dictionary") }
+                if releases.matchesRoot(old,root) { keep = false }
+            }
+            if keep { text.appendBytes(updated,textBytes(previous + "\n")) }
+            i = i + 65
+        }
+        let target = cache + "/" + imageId + ".mlbc"
+        if !Runtime.fileExists(target) || !text.same(readBytes(target), image) {
+            if !store.replace(target, image) { return error("cannot store MlBC") }
+        }
+        let local = "libs/" + pin + ".mon"
+        if !store.replace(local, dictionary) { return error("cannot store MON") }
+        if !known { text.appendBytes(updated,textBytes(pin + "\n")) }
+        if !text.same(pins,updated) && !store.replace(lock, updated) { return error("cannot record MON pin") }
+        Console.printline(local)
+        return 0
+    }
+
+    public method run(argc: int): int {
+        var entry = "Main.moi"
+        if argc > 1 { entry = Runtime.argument(1) }
+        else if Runtime.fileExists("moislang.properties") {
+            let text = ProjectText()
+            let report = ProjectReport(0, 0, 0, 0, [])
+            let props = ProjectProperties(0, [], [], [], [], [], [], [])
+            props.load([46], text, report)
+            if report.failed() { return error("invalid moislang.properties") }
+            entry = bytesText(text.joinPath(props.sourceRoot(text), textBytes("Main.moi")))
+        }
+        var compiler = Runtime.environment("MOIL")
+        if compiler == "" { compiler = "moil" }
+        if launch("/bin/mkdir", ["-p", "build"]) != 0 { return error("cannot create build directory") }
+        let app = "./build/mpkg-run"
+        let status = launch("/usr/bin/env", ["-u","MOIL_REGISTRY_TOKEN","-u","MOIL_BKTREGISTRY_SECRET_ACCESS_KEY",compiler, "build", entry, "--native", "-o", app])
+        if status != 0 { return status }
+        var args: string[] = ["-u","MOIL_REGISTRY_TOKEN","-u","MOIL_BKTREGISTRY_SECRET_ACCESS_KEY",app]
+        var i = 2
+        while i < argc {
+            args.push(Runtime.argument(i))
+            i = i + 1
+        }
+        return launch("/usr/bin/env", args)
+    }
+}

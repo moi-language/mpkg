@@ -1,0 +1,29 @@
+package mpkg
+import mpkg.PackageDigest
+import mpkg.RegistryStore
+import mpkg.ProjectText
+import mpkg.PackageLock
+import mpkg.PackageCatalog
+func main(): int {
+    let hash = PackageDigest()
+    var empty: int[] = []
+    if packageDifferent(hash.digest(empty), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1 }
+    let abc = hash.digest([97,98,99])
+    if packageDifferent(abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2 }
+    let longInput = textBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+    if packageDifferent(hash.digest(longInput), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3 }
+    let store = RegistryStore()
+    let bytes = store.decode("000aff")
+    if bytes.len() != 3 || bytes[0] != 0 || bytes[1] != 10 || bytes[2] != 255 { return 15 }
+    if packageDifferent(store.encode(bytes),"000aff") { return 16 }
+    if store.decode("f").len() != 0 || store.decode("gg").len() != 0 { return 17 }
+    let catalog = PackageCatalog()
+    let cache = PackageLock()
+    if cache.matches(catalog.split("",10),"demo.math ^1.0.0","") { return 18 }
+    return 0
+}
+
+func packageDifferent(left: string, right: string): bool {
+    let text = ProjectText()
+    return text.negate(text.same(textBytes(left),textBytes(right)))
+}

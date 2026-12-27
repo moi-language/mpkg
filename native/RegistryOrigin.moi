@@ -1,0 +1,13 @@
+package mpkg
+
+public class RegistryOrigin {
+    public method base(): string {
+        return "https://mpkg.aggitech.com"
+    }
+
+    public method configure(): bool {
+        var proxy = envChange("MPKG_PROXY=" + base())
+        var registry = envChange("MOIL_REGISTRY=" + base())
+        return proxy.len() > 0 && proxy.pop() == 0 && registry.len() > 0 && registry.pop() == 0
+    }
+}

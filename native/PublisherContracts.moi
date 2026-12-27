@@ -1,0 +1,37 @@
+package mpkg
+
+import mpkg.RegistryOrigin
+import mpkg.GitHubLogin
+import mpkg.LibraryRegistry
+import mpkg.RegistryStore
+import mpkg.PackageDigest
+import moilang.library.runtime.Runtime
+
+// Run once per simulated request, as in CGI. The caller supplies an isolated
+// registry and the identity that would result from a verified OAuth session.
+func main(): int {
+    let auth = GitHubLogin()
+    if auth.account("{\"login\":\"test\",\"organization\":{\"id\":4},\"id\":1827}") != "1827" { return 1 }
+    if auth.account("{\"id\":\"1827\"}") != "" || auth.account("{\"id\":-1}") != "" { return 2 }
+    let commit = "0123456789abcdef0123456789abcdef01234567"
+    let origin = RegistryOrigin()
+    if !origin.configure() || Runtime.environment("MPKG_PROXY") != "https://mpkg.aggitech.com" || Runtime.environment("MOIL_REGISTRY") != origin.base() { return 9 }
+    if auth.workerBase("https://registry.example.org/v1") != "" || auth.workerBase(origin.base()) != "https://mpkg.aggitech.com/v1" { return 5 }
+    if auth.workerBase("http://127.0.0.1:8080/v1") != "" || auth.workerBase("https://example.org/path/v1") != "" { return 6 }
+    if auth.publicationPath("mpkg","1.2.3",commit) != "/publish/mpkg/1.2.3/" + commit { return 7 }
+    if auth.publicationPath("example.lib","1.2.3","HEAD") != "" || auth.publicationPath("../x","1.2.3",commit) != "" { return 8 }
+    let registry = LibraryRegistry()
+    let store = RegistryStore()
+    let hash = PackageDigest()
+    let dictionary = readBytes("build/team.math.mon")
+    let image = readBytes("build/team.math.mlbc")
+    if !registry.matchesRoot(dictionary,"team.math") || registry.matchesRoot(dictionary,"other.math") { return 3 }
+    let row = "team.math " + Runtime.argument(1) + " " + hash.digest(dictionary) + " " + hash.digest(image)
+    let payload = row + "\n" + store.encode(dictionary) + "\n" + store.encode(image)
+    let status = registry.commit("private","team.math",payload,Runtime.argument(0))
+    let expected = Runtime.argument(2)
+    if status == 201 && expected == "created" { return 0 }
+    if status == 403 && expected == "forbidden" { return 0 }
+    if status == 409 && expected == "conflict" { return 0 }
+    return 4
+}
