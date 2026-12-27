@@ -1,0 +1,57 @@
+package mpkg
+
+import moilang.library.runtime.files.Files
+import moilang.library.runtime.files.CheckedFiles
+import moilang.library.runtime.process.CheckedProcess
+import moilang.library.runtime.variables.EnvironmentVariables
+
+class SessionHost {
+    public method workspace(): string {
+        if CheckedFiles().supportsAtomicReplace() { return "" }
+        return EnvironmentVariables.get("MPKG_SESSION_DIR")
+    }
+
+    public method folder(): string {
+        let home = EnvironmentVariables.get("HOME")
+        let bytes = textBytes(home)
+        if bytes.len() == 0 || bytes[0] != 47 { return "" }
+        return home + "/.moilang/auth"
+    }
+
+    public method read(path: string): string {
+        if Files.exists(path) { return bytesText(Files.readBytes(path)) }
+        return ""
+    }
+
+    public method stage(directory: string, input: string, state: string): bool {
+        return Files.writeText(directory + "/input",input) && Files.writeText(directory + "/state",state)
+    }
+
+    public method prepare(folder: string): bool {
+        let process = CheckedProcess()
+        return folder != "" && process.run("/bin/test",["-L",folder]).valueOr(2) == 1 &&
+            process.run("/bin/test",["-L",folder + "/official.session"]).valueOr(2) == 1 &&
+            process.run("/bin/test",["-L",folder + "/official.session.next"]).valueOr(2) == 1 &&
+            process.run("/bin/mkdir",["-p",folder]).valueOr(1) == 0 &&
+            process.run("/bin/chmod",["700",folder]).valueOr(1) == 0
+    }
+
+    public method save(path: string, token: string): bool {
+        let files = CheckedFiles()
+        return files.lockForProcess(path + ".lock") && Files.writeText(path + ".next",token) &&
+            CheckedProcess().run("/bin/chmod",["600",path + ".next"]).valueOr(1) == 0 && files.replaceNext(path)
+    }
+
+    public method remove(path: string): bool {
+        return CheckedProcess().run("/bin/rm",["-f",path]).valueOr(1) == 0
+    }
+
+    public method wait(delay: string): bool {
+        return CheckedProcess().run("/bin/sleep",[delay]).valueOr(1) == 0
+    }
+
+    public method request(route: string, option: string, data: string): string {
+        let url = "https://mpkg.aggitech.com/v1" + route
+        return CheckedProcess().capture("/usr/bin/curl",["-q","--silent","--globoff","--proto","=https","--max-time","30","--max-filesize","4096",option,"@-","--request","POST","--write-out","\\n%{http_code}","--url",url],data).valueOr("")
+    }
+}

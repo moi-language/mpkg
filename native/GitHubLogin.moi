@@ -12,7 +12,7 @@ import moilang.library.io.Console
 // The Worker checks GitHub tokens in memory. The CGI service instead
 // issues its own opaque sessions. Never write GitHub credentials to disk.
 class GitHubLogin {
-    private method capture(program: string, args: string[], input: string): string {
+    public method capture(program: string, args: string[], input: string): string {
         let text = ProjectText()
         var command = textBytes(program)
         var i = 0
@@ -202,53 +202,7 @@ class GitHubLogin {
         return origin.base() + "/v1"
     }
 
-    public method publicationPath(name: string, version: string, commit: string): string {
-        let catalog = PackageCatalog()
-        let hash = textBytes(commit)
-        if !catalog.validName(name) || catalog.version(version,false) < 0 || hash.len() != 40 { return "" }
-        var i = 0
-        while i < hash.len() {
-            let digit = hash[i]
-            if (digit < 48 || digit > 57) && (digit < 97 || digit > 102) { return "" }
-            i = i + 1
-        }
-        return "/publish/" + name + "/" + version + "/" + commit
-    }
-
-    private method submit(base: string, path: string, access: string): int {
-        let text = ProjectText()
-        if !text.startsWith(textBytes(access),textBytes("gho_")) || !safe(access,24,254) {
-            return error("expected the dedicated GitHub OAuth application without scopes")
-        }
-        if path == "" {
-            Console.printline("GitHub authorization verified. Publication signs in for one request at a time.")
-            return 0
-        }
-        // curl reads the credential from stdin. No redirects, request body,
-        // ambient registry token or client secret participate in this protocol.
-        let status = capture("/usr/bin/curl",["-q","--silent","--globoff","--proto","=https","--max-time","30","--header","@-","--request","POST","--output","/dev/null","--write-out","%{http_code}","--url",base + path],"Authorization: Bearer " + access + "\n")
-        if status == "202" { Console.printline("Queued for review. The release is not public yet."); return 0 }
-        if status == "400" { return error("check the public commit, package and version") }
-        if status == "401" { return error("the registry rejected the GitHub application or token") }
-        if status == "403" { return error("this GitHub account is not an approved owner of this package") }
-        if status == "409" { return error("request or release already exists") }
-        if status == "503" { return error("registry authentication unavailable") }
-        return error("publication request failed, HTTP " + status)
-    }
-
-    public method review(registry: string, path: string): int {
-        let base = workerBase(registry)
-        let client = Runtime.environment("GITHUB_CLIENT_ID")
-        if base == "" || !safe(client,8,128) { return error("set GITHUB_CLIENT_ID from the registry operator") }
-        Console.printline("GitHub authorization for " + base + path)
-        return poll(base,client,path,device(client))
-    }
-
     public method login(registry: string, logout: bool): int {
-        if workerBase(registry) != "" {
-            if logout { Console.printline("No Worker credentials stored"); return 0 }
-            return review(registry,"")
-        }
         let transport = RegistryHttp()
         let runner = CompiledLibrary()
         if !transport.permitted(registry) || Runtime.environment("HOME") == "" { return error("a trusted registry and HOME are required") }
@@ -261,10 +215,10 @@ class GitHubLogin {
             Console.printline("Signed out")
             return 0
         }
-        return poll(registry,"","",post(registry + "/v1/github/device","start"))
+        return poll(registry,post(registry + "/v1/github/device","start"))
     }
 
-    private method poll(registry: string, client: string, path: string, challenge: string): int {
+    private method poll(registry: string, challenge: string): int {
         let catalog = PackageCatalog()
         let runner = CompiledLibrary()
         let fields = catalog.split(challenge,32)
@@ -276,15 +230,12 @@ class GitHubLogin {
         while remaining >= delay {
             let start = number(capture("/bin/date",["+%s"],""))
             if start <= 0 || runner.launch("/bin/sleep",[intText(delay)]) != 0 { return error("login interrupted") }
-            var reply = ""
-            if client == "" { reply = post(registry + "/v1/github/poll",fields[0]) }
-            else { reply = exchange(client,fields[0]) }
+            let reply = post(registry + "/v1/github/poll",fields[0])
             let elapsed = number(capture("/bin/date",["+%s"],"")) - start
             if elapsed > delay { remaining = remaining - elapsed } else { remaining = remaining - delay }
             if reply == "slow_down" { delay = delay + 5 }
             else if reply != "authorization_pending" {
                 if reply == "access_denied" || reply == "expired_token" { return error(reply) }
-                if client != "" { return submit(registry,path,reply) }
                 if !safe(reply,64,64) { return error("GitHub authorization failed") }
                 let store = RegistryStore()
                 if runner.launch("/bin/mkdir",["-p",folder()]) != 0 || runner.launch("/bin/chmod",["700",folder()]) != 0 ||

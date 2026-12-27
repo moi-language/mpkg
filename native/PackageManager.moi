@@ -1,4 +1,5 @@
 package mpkg
+import mpkg.OfficialSession
 import mpkg.CompiledLibrary
 import mpkg.LibraryRegistry
 import mpkg.GitHubLogin
@@ -120,18 +121,16 @@ class PackageManager {
         let official = registry == origin.base()
         var action = ""
         if argc >= 1 { action = Runtime.argument(0) }
+        if official && (action == "login" || action == "logout" || action == "whoami" || action == "publish") {
+            var args: string[] = []
+            var index = 0
+            while index < argc { args.push(Runtime.argument(index)); index = index + 1 }
+            let session = OfficialSession()
+            return session.run(args)
+        }
         if (action == "login" || action == "logout") && argc == 1 {
             let github = GitHubLogin()
             return github.login(registry,action == "logout")
-        }
-        if action == "publish" {
-            let github = GitHubLogin()
-            if official {
-                if argc != 4 { return errorStatus("usage: mpkg publish <package> <version> <full-commit-sha>") }
-                let path = github.publicationPath(Runtime.argument(1),Runtime.argument(2),Runtime.argument(3))
-                if path == "" { return errorStatus("invalid package, version or lowercase 40-digit commit") }
-                return github.review(registry,path)
-            }
         }
         let compiled = CompiledLibrary()
         if catalog.sameString(action, "run") { return compiled.run(argc) }
@@ -153,7 +152,7 @@ class PackageManager {
         let add = catalog.sameString(action, "add") && argc == 3
         if text.negate(fetch || update || publishMode || search || yank || add) {
             Console.printline("mpkg publish <package> <version> <full-commit-sha>  (HTTPS /v1 registry)")
-            Console.printline("mpkg login | logout | init --lib <root> | search --lib [root] | install <root> [version]")
+            Console.printline("mpkg login | whoami | logout | init --lib <root> | search --lib [root] | install <root> [version]")
             Console.printline("usage: mpkg install <library.mon> | run [Main.moi [args...]] | search [root] | add <root> <requirement> | update | fetch [--offline]")
             if catalog.sameString(action, "--help") { return 0 }
             return 2

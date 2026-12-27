@@ -1,0 +1,175 @@
+package mpkg
+
+import mpkg.PackageCatalog
+import mpkg.SessionHost
+import moilang.library.io.Console
+
+// One protocol for the SDK VM and both native entry points. The VM yields
+// only transport instructions. Credentials never appear in argv or output.
+class OfficialSession {
+    private var host: SessionHost
+    private var catalog: PackageCatalog
+    private var state: string = ""
+    private var input: string = ""
+
+    public constructor() {
+        host = SessionHost()
+        catalog = PackageCatalog()
+    }
+
+    private method error(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    private method hex(value: string, size: int): bool {
+        let bytes = textBytes(value)
+        if bytes.len() != size { return false }
+        var i = 0
+        while i < size {
+            let c = bytes[i]
+            if (c < 48 || c > 57) && (c < 97 || c > 102) { return false }
+            i = i + 1
+        }
+        return true
+    }
+
+    private method safe(value: string, minimum: int, maximum: int): bool {
+        let bytes = textBytes(value)
+        if bytes.len() < minimum || bytes.len() > maximum { return false }
+        var i = 0
+        while i < bytes.len() {
+            let c = bytes[i]
+            if (c < 48 || c > 57) && (c < 65 || c > 90) && (c < 97 || c > 122) && c != 45 && c != 95 { return false }
+            i = i + 1
+        }
+        return true
+    }
+
+    private method number(value: string): int {
+        let bytes = textBytes(value)
+        if bytes.len() < 1 || bytes.len() > 4 { return -1 }
+        var n = 0
+        var i = 0
+        while i < bytes.len() {
+            if bytes[i] < 48 || bytes[i] > 57 { return -1 }
+            n = n * 10 + bytes[i] - 48
+            i = i + 1
+        }
+        return n
+    }
+
+    private method decimal(n: int): string {
+        if n < 10 { return bytesText([48 + n]) }
+        return decimal(n / 10) + bytesText([48 + n % 10])
+    }
+
+    public method publicationPath(name: string, version: string, commit: string): string {
+        if !this.catalog.validName(name) || this.catalog.version(version,false) < 0 || !hex(commit,40) { return "" }
+        return "/publish/" + name + "/" + version + "/" + commit
+    }
+
+    private method poll(reply: string): string {
+        var fields = this.catalog.split(reply,32)
+        if state != "" {
+            if hex(reply,64) { input = reply; return "SAVE" }
+            if reply != "slow_down" && reply != "authorization_pending" { return "" }
+            fields = this.catalog.split(state,32)
+        }
+        if fields.len() != 4 || !safe(fields[0],40,40) { return "" }
+        if state == "" && !safe(fields[1],6,16) { return "" }
+        if state != "" && fields[1] != "-" { return "" }
+        var delay = number(fields[2])
+        let remaining = number(fields[3])
+        if reply == "slow_down" { delay = delay + 5 }
+        if delay < 1 || delay > 60 || remaining < delay || remaining > 1800 { return "" }
+        input = fields[0]
+        state = input + " - " + decimal(delay) + " " + decimal(remaining - delay)
+        return "POLL " + decimal(delay) + " " + fields[1]
+    }
+
+    private method finish(action: string, status: string, body: string): int {
+        if action == "whoami" && status == "200" && safe(body,1,39) {
+            Console.printline(body)
+            return 0
+        }
+        if action == "publish" && status == "202" {
+            Console.printline("Queued for review. The release is not public yet.")
+            return 0
+        }
+        if status == "401" { return error("session rejected or expired, run mpkg login") }
+        if status == "403" { return error("GitHub account is not an approved package owner") }
+        if status == "409" { return error("request or release already exists") }
+        if action == "login" { return error("GitHub sign-in failed, denied or expired") }
+        return error("registry request failed, HTTP " + status)
+    }
+
+    public method run(args: string[]): int {
+        let action = args[0]
+        var plan = "AUTH /github/" + action
+        if action == "publish" {
+            if args.len() != 4 { return error("usage: mpkg publish <package> <version> <full-commit-sha>") }
+            let path = publicationPath(args[1],args[2],args[3])
+            if path == "" { return error("invalid package, version or lowercase 40-digit commit") }
+            plan = "AUTH " + path
+        } else if args.len() != 1 { return error("unexpected arguments") }
+        if action == "login" { plan = "POST /github/device"; input = "start" }
+        let directory = this.host.workspace()
+        let folder = this.host.folder()
+        if directory == "" && !this.host.prepare(folder) { return error("cannot protect authentication directory") }
+        let credential = folder + "/official.session"
+        var status = ""
+        var body = ""
+        if directory != "" {
+            status = this.host.read(directory + "/status")
+            body = this.host.read(directory + "/body")
+            state = this.host.read(directory + "/state")
+        }
+        while true {
+            if status != "" {
+                plan = ""
+                if action == "login" && status == "200" { plan = poll(body) }
+                if action == "logout" && (status == "200" || status == "401") { plan = "DELETE" }
+                if plan == "" { return finish(action,status,body) }
+            }
+            if directory != "" {
+                if !this.host.stage(directory,input,state) { return error("cannot stage registry request") }
+                Console.printline(plan)
+                return 75
+            }
+            if plan == "SAVE" {
+                if !this.host.save(credential,input) { return error("cannot save session") }
+                Console.printline("Signed in with GitHub for 24 hours")
+                return 0
+            }
+            if plan == "DELETE" {
+                if !this.host.remove(credential) { return error("cannot remove session") }
+                Console.printline("Signed out")
+                return 0
+            }
+            let parts = this.catalog.split(plan,32)
+            var route = parts[1]
+            var option = "--data-binary"
+            var data = input
+            if parts[0] == "POLL" {
+                if parts[2] != "-" { Console.printline("Open https://github.com/login/device and enter " + parts[2]) }
+                if !this.host.wait(parts[1]) { return error("login interrupted") }
+                route = "/github/poll"
+            }
+            if parts[0] == "AUTH" {
+                let token = this.host.read(credential)
+                if !hex(token,64) { return error("run mpkg login first") }
+                option = "--header"
+                data = "Authorization: Bearer " + token + "\n"
+            }
+            let response = this.host.request(route,option,data)
+            let result = this.catalog.split(response,10)
+            if result.len() < 1 || result.len() > 2 { return error("registry unavailable") }
+            status = result[result.len()-1]
+            if number(status) < 100 || number(status) > 599 { return error("invalid HTTP response") }
+            body = ""
+            if result.len() == 2 { body = result[0] }
+        }
+        return 1
+    }
+}

@@ -37,20 +37,22 @@ Use the existing [publisher application and grants](https://github.com/moislang/
 The client sets both `MPKG_PROXY` and `MOIL_REGISTRY` to
 `https://mpkg.aggitech.com` on startup, including for subprocesses.
 Inherited values cannot redirect requests. The client adds `/v1` for API
-routes. Ask the operator for the public client ID and keep the secret on the Worker.
+routes. Only the Worker needs GitHub application settings.
 
 ```sh
-export GITHUB_CLIENT_ID=your_client_id
+mpkg login
+mpkg whoami
 mpkg publish team.math 1.2.0 "$(git rev-parse HEAD)"
 ```
 
 Use the exact name, version and public commit of the approved repository.
 The commit must include the required mpkg.yaml manifest and exported sources.
-The CLI shows the destination, signs in with GitHub for this request and
-sends an empty POST to `/v1/publish/<name>/<version>/<commit>`.
-Only a dedicated, zero-scope OAuth token is accepted. It stays in memory
-and is passed to curl through stdin. `mpkg login` on this endpoint tests
-authorization only. Publication performs its own sign-in.
+Enter the code at https://github.com/login/device. The Worker verifies the
+account with the dedicated zero-scope application and issues a revocable
+24-hour registry session. The SDK and native client share the private file
+`~/.moilang/auth/official.session`. Publication sends that session in the
+Authorization header of an empty POST. Use mpkg logout to revoke and
+remove it. If the service is unavailable, retry logout when online.
 
 HTTP 202 means queued for review. An operator must approve the owner
 in [owners.yaml](https://github.com/moislang/registry/blob/main/worker/owners.yaml)

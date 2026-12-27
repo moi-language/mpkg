@@ -2,6 +2,8 @@ package mpkg
 
 import moilang.library.runtime.process.ProcessArguments
 import mpkg.PackageClient
+import mpkg.OfficialSession
+import moilang.library.runtime.variables.EnvironmentVariables
 import mpkg.MonInstaller
 import mpkg.ProjectCommands
 
@@ -9,6 +11,11 @@ func main(): int {
     let args = ProcessArguments.all()
     if args.len() > 0 {
         let command = args[0]
+        let registry = EnvironmentVariables.get("MOIL_REGISTRY")
+        let official = registry == "" || registry == "https://mpkg.aggitech.com" || registry == "https://mpkg.aggitech.com/v1"
+        if command == "login" || command == "logout" || command == "whoami" || (command == "publish" && official) {
+            return OfficialSession().run(args)
+        }
         if command == "install" && args.len() == 2 { return MonInstaller().install(args[1]) }
         if command == "build" || command == "check" || command == "run" ||
            command == "test" || command == "metadata" || command == "new" || command == "init" {

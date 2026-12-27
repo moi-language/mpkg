@@ -1,6 +1,7 @@
 package mpkg
 
 import mpkg.RegistryOrigin
+import mpkg.OfficialSession
 import mpkg.GitHubLogin
 import mpkg.LibraryRegistry
 import mpkg.RegistryStore
@@ -10,6 +11,7 @@ import moilang.library.runtime.Runtime
 // Run once per simulated request, as in CGI. The caller supplies an isolated
 // registry and the identity that would result from a verified OAuth session.
 func main(): int {
+    let session = OfficialSession()
     let auth = GitHubLogin()
     if auth.account("{\"login\":\"test\",\"organization\":{\"id\":4},\"id\":1827}") != "1827" { return 1 }
     if auth.account("{\"id\":\"1827\"}") != "" || auth.account("{\"id\":-1}") != "" { return 2 }
@@ -18,8 +20,8 @@ func main(): int {
     if !origin.configure() || Runtime.environment("MPKG_PROXY") != "https://mpkg.aggitech.com" || Runtime.environment("MOIL_REGISTRY") != origin.base() { return 9 }
     if auth.workerBase("https://registry.example.org/v1") != "" || auth.workerBase(origin.base()) != "https://mpkg.aggitech.com/v1" { return 5 }
     if auth.workerBase("http://127.0.0.1:8080/v1") != "" || auth.workerBase("https://example.org/path/v1") != "" { return 6 }
-    if auth.publicationPath("mpkg","1.2.3",commit) != "/publish/mpkg/1.2.3/" + commit { return 7 }
-    if auth.publicationPath("example.lib","1.2.3","HEAD") != "" || auth.publicationPath("../x","1.2.3",commit) != "" { return 8 }
+    if session.publicationPath("mpkg","1.2.3",commit) != "/publish/mpkg/1.2.3/" + commit { return 7 }
+    if session.publicationPath("example.lib","1.2.3","HEAD") != "" || session.publicationPath("../x","1.2.3",commit) != "" { return 8 }
     let registry = LibraryRegistry()
     let store = RegistryStore()
     let hash = PackageDigest()

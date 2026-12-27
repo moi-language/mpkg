@@ -17,6 +17,8 @@ class PackageClient {
 
     private method help(): void {
         Console.printline("usage: mpkg <command> [options]")
+        Console.printline("  login | whoami | logout")
+        Console.printline("  publish <package> <version> <full-commit-sha> (official registry)")
         Console.printline("  init [name] | new <name> | metadata --format-version 1")
         Console.printline("  check | build | run | test [--locked] [--offline] [--package root] [--plan] [--release] [-- args...]")
         Console.printline("  add <name> [version-or-caret]")

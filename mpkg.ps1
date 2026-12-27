@@ -9,6 +9,90 @@ $image = Join-Path $PSScriptRoot 'mpkg.mlbc'
 if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
     throw 'Build the client first with moil build Main.moi -o mpkg.mlbc'
 }
+# The VM owns the GitHub protocol. Its private scratch files carry the
+# challenge and registry credential, never command arguments or stdout.
+function Get-MpkgAuthDirectory {
+    $directory = [IO.Directory]::CreateDirectory((Join-Path $env:HOME '.moilang/auth'))
+    if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid mpkg auth directory' }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($user)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $directory.FullName -AclObject $acl
+    return $directory.FullName
+}
+
+function Read-MpkgSession([string]$file) {
+    if (![IO.File]::Exists($file) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Run mpkg login first'
+    }
+    $token = [IO.File]::ReadAllText($file)
+    if ($token -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Invalid registry session. Run mpkg login' }
+    return $token
+}
+
+function Invoke-MpkgSession {
+    $arguments = $args
+    $auth = Get-MpkgAuthDirectory
+    $credential = Join-Path $auth 'official.session'
+    $work = (New-Item -ItemType Directory -Path (Join-Path $auth ([IO.Path]::GetRandomFileName()))).FullName
+    $previous = $env:MPKG_SESSION_DIR
+    try {
+        $env:MPKG_SESSION_DIR = $work
+        $payload = Join-Path $work 'input'
+        $body = Join-Path $work 'body'
+        $http = @('-q', '--silent', '--show-error', '--globoff', '--proto', '=https',
+            '--max-time', '30', '--max-filesize', '4096', '--output', $body, '--write-out', '%{http_code}')
+        while ($true) {
+            $output = @(& $compiler $image run @arguments)
+            $script:clientStatus = $LASTEXITCODE
+            if ($script:clientStatus -ne 75) { $output; return }
+            if ($output.Count -ne 1) { throw 'Invalid mpkg session request' }
+            $plan = $output[0]
+            if ($plan -ceq 'SAVE' -and $arguments[0] -ceq 'login') {
+                $null = Read-MpkgSession $payload
+                if ([IO.File]::Exists($credential)) { [IO.File]::Replace($payload,$credential,[NullString]::Value) }
+                else { [IO.File]::Move($payload,$credential) }
+                'Signed in with GitHub for 24 hours'
+                $script:clientStatus = 0
+                return
+            }
+            if ($plan -ceq 'DELETE' -and $arguments[0] -ceq 'logout') {
+                [IO.File]::Delete($credential)
+                'Signed out'
+                $script:clientStatus = 0
+                return
+            }
+            $url = 'https://mpkg.aggitech.com/v1'
+            if ($plan -cmatch '\AAUTH (/github/(?:whoami|logout)|/publish/[a-zA-Z_][a-zA-Z0-9_.]*/[0-9]+\.[0-9]+\.[0-9]+/[0-9a-f]{40})\z') {
+                $url += $Matches[1]
+                $token = Read-MpkgSession $credential
+                $status = "Authorization: Bearer $token" | & curl.exe @http --request POST --header '@-' --url $url
+            } else {
+                if ($plan -ceq 'POST /github/device') {
+                    $url += '/github/device'
+                } elseif ($plan -cmatch '\APOLL ([1-9][0-9]?) (-|[A-Z0-9-]{6,16})\z') {
+                    if ($Matches[2] -cne '-') { Write-Host "Open https://github.com/login/device and enter $($Matches[2])" }
+                    Start-Sleep -Seconds ([int]$Matches[1])
+                    $url += '/github/poll'
+                } else { throw 'Invalid mpkg session request' }
+                $status = & curl.exe @http --data-binary "@$payload" --url $url
+            }
+            if ($LASTEXITCODE -ne 0 -or $status -cnotmatch '\A[1-5][0-9]{2}\z') { throw 'Registry connection failed' }
+            [IO.File]::WriteAllText((Join-Path $work 'status'), $status)
+        }
+    } finally {
+        $env:MPKG_SESSION_DIR = $previous
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+}
+
+if ($args.Count -and $args[0] -cin 'login','logout','whoami','publish') {
+    Invoke-MpkgSession @args
+    exit $script:clientStatus
+}
 # Only the Moi resolver chooses object names. No credentials or redirects.
 function Invoke-MpkgClient {
     $arguments = $args
