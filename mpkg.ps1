@@ -1,3 +1,4 @@
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop
 # Host adapter for the Windows VM, which cannot create directories or spawn processes.
 # Dependency resolution and the ordered argument vectors come from the Moi client.
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ function Get-MpkgAuthDirectory {
     $acl.SetOwner($user)
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
-    Set-Acl -LiteralPath $directory.FullName -AclObject $acl
+    [IO.Directory]::SetAccessControl($directory.FullName, $acl)
     return $directory.FullName
 }
 
@@ -39,7 +40,7 @@ function Protect-MpkgSession([string]$file) {
     $acl.SetOwner($user)
     $acl.SetAccessRuleProtection($true, $false)
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow'))
-    Set-Acl -LiteralPath $file -AclObject $acl
+    [IO.File]::SetAccessControl($file, $acl)
     $actual = Get-Acl -LiteralPath $file
     $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
     if (!$actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or

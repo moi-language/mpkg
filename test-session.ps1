@@ -61,7 +61,7 @@ try {
         $acl = Get-Acl -LiteralPath $credential
         $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($everyone,'Read','Allow'))
-        Set-Acl -LiteralPath $credential -AclObject $acl
+        [IO.File]::SetAccessControl($credential, $acl)
         if ((Invoke-Client whoami) -cne 'fixture-owner') { throw 'Wrong account' }
         Assert-Private $credential
     }
