@@ -1,6 +1,7 @@
 # Host adapter for the Windows VM, which cannot create directories or spawn processes.
 # Dependency resolution and the ordered argument vectors come from the Moi client.
 $ErrorActionPreference = 'Stop'
+if (!$env:HOME) { $env:HOME = $HOME }
 $env:MPKG_PROXY = 'https://mpkg.aggitech.com'
 $env:MOIL_REGISTRY = $env:MPKG_PROXY
 $compiler = if ($env:MOIL) { $env:MOIL } else { 'moil.exe' }
@@ -38,6 +39,22 @@ function Invoke-MpkgClient {
         $env:MPKG_VM_MIRROR = $previous
         if ($mirror) { Remove-Item -LiteralPath $mirror -Recurse -Force }
     }
+}
+if ($args.Count -eq 2 -and $args[0] -ceq 'install') {
+    New-Item -ItemType Directory -Force -Path 'libs', (Join-Path $env:HOME '.moilang/mlbc') | Out-Null
+    $stage = (New-Item -ItemType Directory -Path 'libs/.mpkg-install').FullName
+    $pins = Join-Path $stage 'mon.lock'
+    $lock = Join-Path (Get-Location).Path 'libs/mon.lock'
+    try {
+        & $compiler $image run @args
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if ([IO.File]::Exists($lock)) { [IO.File]::Replace($pins,$lock,$null) }
+        else { [IO.File]::Move($pins,$lock) }
+    } finally {
+        [IO.File]::Delete($pins)
+        [IO.Directory]::Delete($stage)
+    }
+    exit 0
 }
 if ($args.Count -eq 2 -and $args[0] -ceq 'new') {
     $name = $args[1]
@@ -86,6 +103,17 @@ if ($args.Count -gt 0 -and $args[0] -cin 'build','check','run','test') {
                 $executable = (Get-Command $compiler -CommandType Application -ErrorAction Stop).Source
                 $testDriver = Join-Path (Split-Path -Parent $executable) 'moil.ps1'
                 if (Test-Path -LiteralPath $testDriver -PathType Leaf) { $driver = $testDriver }
+            }
+            if ($command[0] -ceq 'run') {
+                $work = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName()))).FullName
+                try {
+                    $app = Join-Path $work 'app.mlbc'
+                    & $compiler build $command[1] -o $app
+                    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                    $programArgs = @($command | Select-Object -Skip 2)
+                    & $compiler $app run @programArgs
+                    exit $LASTEXITCODE
+                } finally { Remove-Item -LiteralPath $work -Recurse -Force }
             }
             & $driver @command
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

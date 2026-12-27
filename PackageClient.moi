@@ -21,6 +21,7 @@ class PackageClient {
         Console.printline("  check | build | run | test [--locked] [--offline] [--package root] [--plan] [--release] [-- args...]")
         Console.printline("  add <name> [version-or-caret]")
         Console.printline("  update")
+        Console.printline("  install <library.mon>")
         Console.printline("  fetch [--offline] [--locked]")
         Console.printline("  publish [<name> <version> <File.moi>...]")
         Console.printline("  publish --manifest <File.moi>...")
