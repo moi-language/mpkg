@@ -14,7 +14,9 @@ to an isolated registry.
 Run `mpkg login` and enter the displayed code at https://github.com/login/device.
 Use `mpkg whoami` to check the account and `mpkg logout` to revoke the session.
 The SDK launchers and native binaries share a 24-hour registry credential
-in `~/.moilang/auth/official.session`. The GitHub access token stays on the
+in `~/.moilang/auth/official.session`. If the registry cannot reach the GitHub
+device endpoint, the CLI signs in directly and sends the grant in memory
+for verification by the
 Worker. Public reads require no account. Use the SDK launcher for these
 commands because the bytecode VM needs host HTTP and file permissions.
 

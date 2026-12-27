@@ -21,7 +21,19 @@ case "$*" in *"$token"*|*"$code"*) exit 5;; esac
 case "$url" in
     https://mpkg.aggitech.com/v1/github/device)
         test "$(cat)" = start
+        if [ -f direct ]; then printf 'github_http_525\n503'; exit 0; fi
         printf '%s ABCD-EFGH 1 60\n200' "$code";;
+    https://mpkg.aggitech.com/v1/github/client)
+        printf 'app-example\n200';;
+    https://github.com/login/device/code)
+        test "$(cat)" = client_id=app-example
+        printf 'device_code=%s&user_code=TEST-CODE&interval=1&expires_in=60\n200' "$code";;
+    https://github.com/login/oauth/access_token)
+        test "$(cat)" = "client_id=app-example&device_code=$code&grant_type=urn:ietf:params:oauth:grant-type:device_code"
+        printf 'access_token=gho_%036d&scope=&token_type=bearer\n200' 3;;
+    https://mpkg.aggitech.com/v1/github/session)
+        test "$(cat)" = "Authorization: Bearer gho_$(printf '%036d' 3)"
+        printf '%s\n200' "$token";;
     https://mpkg.aggitech.com/v1/github/poll)
         test "$(cat)" = "$code"
         printf '%s\n200' "$token";;
@@ -57,5 +69,6 @@ for client in ./client ./native/build/mpkg; do
     done
     "$client" logout
     test ! -e "$credential"
+    touch direct
 done
 echo 'PASS shared GitHub session'

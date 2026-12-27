@@ -139,6 +139,7 @@ class OfficialSession {
             Console.printline("Queued for review. The release is not public yet.")
             return 0
         }
+        if action == "login" && status == "503" { return error("registry cannot verify GitHub sign-in right now, retry later") }
         if status == "401" { return error("session rejected or expired, run mpkg login") }
         if status == "403" { return error("GitHub account is not an approved package owner") }
         if status == "409" { return error("request or release already exists") }
