@@ -37,7 +37,7 @@ class PackageClient {
         var root = EnvironmentVariables.get("MOIL_REGISTRY")
         let mirror = EnvironmentVariables.get("MPKG_VM_MIRROR")
         if mirror != "" { root = mirror }
-        if root == "" { root = "https://pub-aad4f2f2b08d47fe9c3ea1c04b421152.r2.dev/v1" }
+        if root == "" || root == "https://mpkg.aggitech.com" { root = "https://mpkg.aggitech.com/v1" }
         return PackageRegistry(root,transport)
     }
 

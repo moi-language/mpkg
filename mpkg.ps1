@@ -1,6 +1,8 @@
 # Host adapter for the Windows VM, which cannot create directories or spawn processes.
 # Dependency resolution and the ordered argument vectors come from the Moi client.
 $ErrorActionPreference = 'Stop'
+$env:MPKG_PROXY = 'https://mpkg.aggitech.com'
+$env:MOIL_REGISTRY = $env:MPKG_PROXY
 $compiler = if ($env:MOIL) { $env:MOIL } else { 'moil.exe' }
 $image = Join-Path $PSScriptRoot 'mpkg.mlbc'
 if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
@@ -9,8 +11,7 @@ if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
 # Only the Moi resolver chooses object names. No credentials or redirects.
 function Invoke-MpkgClient {
     $arguments = $args
-    $url = $env:MOIL_REGISTRY
-    if (!$url) { $url = 'https://pub-aad4f2f2b08d47fe9c3ea1c04b421152.r2.dev/v1' }
+    $url = "$env:MPKG_PROXY/v1"
     $previous = $env:MPKG_VM_MIRROR
     $mirror = $null
     try {

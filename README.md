@@ -169,9 +169,9 @@ It performs no version search.
 
 Use a single writer with the bootstrap VM. Native hosts with the matching
 runtime support a process-scoped registry lock and file replacement.
-Public reads default to the Moi development bucket. Override
-`MOIL_REGISTRY` with an HTTPS root or local directory. The Windows and
-Linux SDK adapters use curl to fetch only requested files. The raw VM
+Installed launchers set `MPKG_PROXY` and `MOIL_REGISTRY` to
+`https://mpkg.aggitech.com`. The public API uses `/v1`. Local registry
+examples target direct development builds. Windows and Linux SDK adapters use curl to fetch only requested files. The raw VM
 uses local directories. Publishing always needs an explicit destination.
 Remote writes need native process capture and a compatible
 `/usr/bin/curl`. Configure an HTTPS registry and `MOIL_REGISTRY_TOKEN`
