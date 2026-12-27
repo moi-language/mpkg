@@ -1,0 +1,72 @@
+package mpkg
+
+import mpkg.PackageCatalog
+import mpkg.PackageDigest
+import mpkg.PackageLock
+import moilang.library.io.Console
+import moilang.library.runtime.files.Files
+import moilang.library.runtime.variables.EnvironmentVariables
+import moilang.library.text.Strings
+
+// The SDK launcher creates the cache and holds the project installation lock.
+// Only the staged pin list becomes visible when the launcher commits it.
+class MonInstaller {
+    private method fail(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    private method matches(data: int[], start: int, expected: int[]): bool {
+        if data.len() < start + expected.len() { return false }
+        var i = 0
+        while i < expected.len() {
+            if data[start+i] != expected[i] { return false }
+            i = i + 1
+        }
+        return true
+    }
+
+    private method store(path: string, data: int[], hash: string): bool {
+        let cache = PackageLock()
+        if cache.verified(path,hash) { return true }
+        Files.writeBytes(path,data)
+        return cache.verified(path,hash)
+    }
+
+    public method install(path: string): int {
+        let home = EnvironmentVariables.get("HOME")
+        if home == "" || !Files.exists("moislang.properties") { return this.fail("expected HOME and a project directory") }
+        if !Strings.endsWith(path,".mon") { return this.fail("expected a .mon file") }
+        let name = textBytes(path)
+        var stem: int[] = []
+        var i = 0
+        while i + 4 < name.len() { stem.push(name[i]); i = i + 1 }
+        let source = bytesText(stem) + ".mlbc"
+        if !Files.exists(path) || !Files.exists(source) { return this.fail("missing .mon or .mlbc file") }
+        let dictionary = Files.readBytes(path)
+        let image = Files.readBytes(source)
+        let digest = PackageDigest()
+        let imageId = digest.digest(image)
+        if dictionary.len() < 78 || !this.matches(dictionary,0,[77,79,78,1,0]) ||
+           (dictionary[5] != 2 && dictionary[5] != 3) || !this.matches(image,0,[77,76,66,67,1,0,0,0]) ||
+           !this.matches(dictionary,13,textBytes(imageId)) { return this.fail("invalid MON/MlBC pair") }
+        let pin = digest.digest(dictionary)
+        let catalog = PackageCatalog()
+        var pins = ""
+        if Files.exists("libs/mon.lock") { pins = Files.readText("libs/mon.lock") }
+        let rows = catalog.split(pins,10)
+        var known = false
+        i = 0
+        while i < rows.len() {
+            if !catalog.validFile("MON",rows[i]) { return this.fail("invalid dictionary pin") }
+            if rows[i] == pin { known = true }
+            i = i + 1
+        }
+        if textBytes(pins).len() != rows.len()*65 { return this.fail("invalid libs/mon.lock") }
+        if !this.store(home + "/.moilang/mlbc/" + imageId + ".mlbc",image,imageId) ||
+           !this.store("libs/" + pin + ".mon",dictionary,pin) { return this.fail("cannot cache library") }
+        if !known { pins = pins + pin + "\n" }
+        if !Files.writeText("libs/.mpkg-install/mon.lock",pins) { return this.fail("cannot stage library pin") }
+        return 0
+    }
+}
