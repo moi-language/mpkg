@@ -30,7 +30,7 @@ grep -Fq 'name: "Extra"' metadata.yaml
 "$cli" build Main.moi -o second.mlbc
 cmp first.mlbc second.mlbc
 status=0
-"$cli" run Main.moi || status=$?
+"$cli" first.mlbc run || status=$?
 test "$status" = 42
 cd "$work/projects"
 contract project >projects.raw
@@ -55,7 +55,7 @@ if [ "$mode" = native ]; then
     mpkg check --locked --offline
     mpkg build --release
     status=0
-    mpkg run --package other || status=$?
+    MPKG_RUN_IMAGE="$work/other.mlbc" mpkg run --package other || status=$?
     test "$status" = 42
 fi
 mkdir "$work/yaml"
