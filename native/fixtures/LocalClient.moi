@@ -1,0 +1,12 @@
+package mpkg
+import mpkg.PackageManager
+import mpkg.RegistryOrigin
+import moilang.library.runtime.Runtime
+
+// Only linked into the integration test executable.
+func main(): int {
+    let origin = RegistryOrigin()
+    if !origin.configure() { return 1 }
+    let manager = PackageManager()
+    return manager.dispatch(Runtime.argumentCount(),Runtime.environment("MPKG_TEST_DIRECTORY"))
+}

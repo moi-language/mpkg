@@ -1,0 +1,18 @@
+package mpkg
+
+import mpkg.RegistryOrigin
+import mpkg.PackageManager
+import moilang.library.io.Console
+import mpkg.RegistryHttp
+import moilang.library.runtime.variables.EnvironmentVariables
+
+func main(): int {
+    if EnvironmentVariables.get("GATEWAY_INTERFACE") == "CGI/1.1" && Runtime.environment("MOIL_REGISTRY_ROOT") != "" {
+        let server = RegistryHttp()
+        return server.serve()
+    }
+    let origin = RegistryOrigin()
+    if !origin.configure() { Console.printline("mpkg: cannot set registry environment"); return 1 }
+    let manager = PackageManager()
+    return manager.dispatch(Runtime.argumentCount(),origin.base())
+}

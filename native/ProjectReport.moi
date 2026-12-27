@@ -1,0 +1,33 @@
+package mpkg
+
+// First project diagnostic (SPEC-0003): a code, the file it is about, and a
+// 1-based line with a byte span in that file. Line 0 means no position.
+class ProjectReport {
+    public var code: int
+    public var line: int
+    public var start: int
+    public var end: int
+    public var path: int[]
+
+    public method fail(failure: int, file: int[], atLine: int, spanStart: int, spanEnd: int): unit {
+        if code != 0 { return }
+        code = failure
+        line = atLine
+        start = spanStart
+        end = spanEnd
+        var index = 0
+        while index < file.len() {
+            path.push(file[index])
+            index = index + 1
+        }
+    }
+
+    public method passing(): bool {
+        return code == 0
+    }
+
+    public method failed(): bool {
+        return code != 0
+    }
+
+}

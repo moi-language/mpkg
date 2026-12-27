@@ -1,0 +1,3 @@
+package example
+import demo.lib.Answer
+func main(): int { return Answer() }

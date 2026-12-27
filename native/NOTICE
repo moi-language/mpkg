@@ -1,0 +1,6 @@
+mpkg — Moi package and project dependency manager
+Copyright 2026 Moislang contributors
+
+The catalog, package and registry operations, integrity checks, project
+metadata parsing and registry packaging are adapted from moislang/moil
+under the Apache License, Version 2.0.

@@ -1,0 +1,8 @@
+package proxy
+import moilang.library.runtime.variables.EnvironmentVariables
+
+func main(): int {
+    if EnvironmentVariables.get("MPKG_PROXY") != "https://mpkg.aggitech.com" { return 1 }
+    if EnvironmentVariables.get("MOIL_REGISTRY") != "https://mpkg.aggitech.com" { return 2 }
+    return 0
+}

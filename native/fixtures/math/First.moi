@@ -1,0 +1,2 @@
+package demo.math
+public func First(): int { return 20 }
