@@ -1,5 +1,6 @@
-mpkg — Moi package resolver
+mpkg — Moi package and project dependency manager
 Copyright 2026 Moislang contributors
 
-Adapted from the package catalog and identifier rules of moislang/moil,
+The catalog, package and registry operations, integrity checks, project
+metadata parsing and registry packaging are adapted from moislang/moil
 under the Apache License, Version 2.0.

@@ -1,0 +1,4 @@
+package demo.lib
+import demo.math.First
+import demo.math.Second
+public func Answer(): int { return First() + Second() }

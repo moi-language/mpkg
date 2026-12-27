@@ -1,0 +1,197 @@
+package mpkg
+import mpkg.PackageLock
+import mpkg.LibraryRegistry
+import mpkg.GitHubLogin
+import mpkg.PackageCatalog
+import mpkg.PackageDigest
+import mpkg.RegistryStore
+import mpkg.ProjectText
+
+import moilang.library.io.Console
+import moilang.library.runtime.Runtime
+
+// CGI handles one request per process. Only the web server parses HTTP and
+// terminates TLS. No request path is interpreted as a host filesystem path.
+class RegistryHttp {
+    public method remote(base: string): bool {
+        let text = ProjectText()
+        let bytes = textBytes(base)
+        return text.startsWith(bytes,textBytes("https://")) || text.startsWith(bytes,textBytes("http://"))
+    }
+
+    public method permitted(base: string): bool {
+        let text = ProjectText()
+        let data = textBytes(base)
+        var offset = 8
+        if text.startsWith(data,textBytes("http://127.0.0.1:")) {
+            offset = 17
+            let start = offset
+            while offset < data.len() && data[offset] >= 48 && data[offset] <= 57 { offset = offset + 1 }
+            if offset == start || (offset < data.len() && data[offset] != 47) { return false }
+        } else if text.negate(text.startsWith(data,textBytes("https://"))) || data.len() <= 8 || data[8] == 47 { return false }
+        while offset < data.len() {
+            let ch = data[offset]
+            if ch < 33 || ch > 126 || ch == 64 || ch == 35 || ch == 63 || ch == 92 { return false }
+            offset = offset + 1
+        }
+        return true
+    }
+
+    private method tokenShape(token: int[]): bool {
+        if token.len() < 32 || token.len() > 256 { return false }
+        var index = 0
+        while index < token.len() {
+            let ch = token[index]
+            if (ch < 48 || ch > 57) && (ch < 65 || ch > 90) && (ch < 97 || ch > 122) && ch != 45 && ch != 95 { return false }
+            index = index + 1
+        }
+        return true
+    }
+
+    // Append only the response body to the caller's buffer. curl supplies
+    // the final three status digits and never follows redirects.
+    public method request(base: string, route: string, body: string, output: int[]): int {
+        let text = ProjectText()
+        if text.negate(permitted(base)) { Console.printline("mpkg: use HTTPS or http://127.0.0.1:PORT"); return 0 }
+        var command = "G" + base + route
+        if body != "" {
+            if text.negate(tokenShape(textBytes(Runtime.environment("MOIL_REGISTRY_TOKEN")))) {
+                Console.printline("mpkg: set MOIL_REGISTRY_TOKEN for writes")
+                return 401
+            }
+            if textBytes(body).len() > 1048576 { return 413 }
+            command = "P" + base + route + "\n" + body
+        }
+        let bytes = textBytes(registryIO(command))
+        let end = bytes.len() - 3
+        if end < 0 { return 0 }
+        let status = (bytes[end] - 48) * 100 + (bytes[end + 1] - 48) * 10 + bytes[end + 2] - 48
+        if status == 200 || status == 201 { text.appendBytes(output,text.slice(bytes,0,end)) }
+        return status
+    }
+
+    private method respond(status: int, body: string): int {
+        Console.print("Status: ")
+        Console.print(status)
+        Console.print("\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n")
+        if status == 401 { Console.print("WWW-Authenticate: Bearer\r\n") }
+        Console.print("\r\n")
+        Console.print(body)
+        return 0
+    }
+
+    private method authorized(directory: string, root: string, token: int[], reserved: bool[]): bool {
+        let hash = PackageDigest()
+        let digest = textBytes(hash.digest(token))
+        let catalog = PackageCatalog()
+        let store = RegistryStore()
+        var grants = Runtime.environment("MOIL_PUBLISHERS")
+        if grants == "" { grants = store.contents(directory + "/.publishers") }
+        let rows = catalog.split(grants,10)
+        var index = 0
+        while index < rows.len() {
+            let fields = catalog.split(rows[index],32)
+            if fields.len() == 2 && (fields[0] == root || fields[0] == "*") {
+                if fields[0] == root { reserved.push(true) }
+                let expected = textBytes(fields[1])
+                if expected.len() == 64 {
+                    var different = 0
+                    var pos = 0
+                    while pos < 64 {
+                        different = different | (expected[pos] ^ digest[pos])
+                        pos = pos + 1
+                    }
+                    if different == 0 { return true }
+                }
+            }
+            index = index + 1
+        }
+        return false
+    }
+
+    public method serve(): int {
+        let directory = Runtime.environment("MOIL_REGISTRY_ROOT")
+        let verb = Runtime.environment("REQUEST_METHOD")
+        let route = Runtime.environment("PATH_INFO")
+        let catalog = PackageCatalog()
+        let text = ProjectText()
+        let store = RegistryStore()
+        if directory == "" { return respond(503,"") }
+        let github = GitHubLogin()
+        if verb == "POST" && (route == "/v1/github/device" || route == "/v1/github/poll" || route == "/v1/github/logout") {
+            let client = Runtime.environment("MPKG_GITHUB_CLIENT_ID")
+            let body = registryIO("B" + Runtime.environment("CONTENT_LENGTH"))
+            if route == "/v1/github/logout" {
+                let header = textBytes(Runtime.environment("HTTP_AUTHORIZATION"))
+                if !text.startsWith(header,textBytes("Bearer ")) || !github.revoke(directory,bytesText(text.slice(header,7,header.len()-7))) { return respond(401,"") }
+                return respond(200,"")
+            }
+            if client == "" { return respond(503,"") }
+            var reply = ""
+            if route == "/v1/github/device" && body == "start" { reply = github.device(client) }
+            if route == "/v1/github/poll" { reply = github.authorize(directory,client,body) }
+            if reply == "" { return respond(502,"") }
+            return respond(200,reply)
+        }
+        let libraries = LibraryRegistry()
+        if verb == "GET" && route == "/v1/libraries" { return respond(200,store.contents(directory + "/libraries.v1")) }
+        if verb == "GET" {
+            let parts = catalog.split(route,47)
+            if parts.len() == 3 && parts[0] == "v1" && parts[1] == "libraries" && catalog.validFile("MON",parts[2]) {
+                let payload = store.contents(directory + "/library-" + parts[2])
+                if payload == "" { return respond(404,"") }
+                return respond(200,payload)
+            }
+        }
+        if verb == "POST" && (route == "/v1/libraries" || route == "/v1/publish" || route == "/v1/yank") {
+            let auth = textBytes(Runtime.environment("HTTP_AUTHORIZATION"))
+            if text.negate(text.startsWith(auth,textBytes("Bearer "))) { return respond(401,"") }
+            let token = text.slice(auth,7,auth.len() - 7)
+            if text.negate(tokenShape(token)) { return respond(401,"") }
+            let length = Runtime.environment("CONTENT_LENGTH")
+            if length == "" { return respond(411,"") }
+            let body = registryIO("B" + length)
+            if body == "" { return respond(400,"") }
+            // Authenticate the first field before splitting or decoding uploads.
+            let bytes = textBytes(body)
+            var pos = 0
+            while pos < bytes.len() && pos < 129 && bytes[pos] != 32 { pos = pos + 1 }
+            if pos == bytes.len() || pos > 128 { return respond(400,"") }
+            let root = bytesText(text.slice(bytes,0,pos))
+            if text.negate(catalog.validName(root)) { return respond(400,"") }
+            var reserved: bool[] = []
+            let granted = authorized(directory,root,token,reserved)
+            var claim = ""
+            if !granted {
+                if reserved.len() > 0 || !libraries.validRoot(root) { return respond(403,"") }
+                claim = github.owner(directory,bytesText(token))
+                if claim == "" { return respond(401,"") }
+            }
+            if route == "/v1/libraries" { return respond(libraries.commit(directory,root,body,claim),"") }
+            return respond(store.commit(directory,body,route == "/v1/yank",claim),"")
+        }
+        if verb == "GET" && route == "/v1/index" {
+            let rows = catalog.split(store.contents(directory + "/index.v1"),10)
+            var result = ""
+            var index = 0
+            while index < rows.len() {
+                if text.negate(catalog.validRow(rows[index])) { return respond(500,"") }
+                let fields = catalog.split(rows[index],32)
+                if text.negate(Runtime.fileExists(store.withdrawn(directory,fields))) {
+                    result = result + rows[index] + "\n"
+                }
+                index = index + 1
+            }
+            return respond(200,result)
+        }
+        if verb == "GET" {
+            let parts = catalog.split(route,47)
+            if parts.len() == 4 && parts[0] == "v1" && parts[1] == "blob" && catalog.validFile(parts[2],parts[3]) {
+                let cache = PackageLock()
+                let path = directory + "/" + cache.blob(parts[2],parts[3])
+                if Runtime.fileExists(path) { return respond(200,store.contents(path)) }
+            }
+        }
+        return respond(404,"")
+    }
+}

@@ -1,0 +1,257 @@
+package mpkg
+
+import mpkg.CompiledLibrary
+import mpkg.PackageCatalog
+import mpkg.PackageDigest
+import mpkg.ProjectProperties
+import mpkg.ProjectReport
+import mpkg.ProjectText
+import mpkg.RegistryHttp
+import mpkg.GitHubLogin
+import mpkg.RegistryStore
+import moilang.library.io.Console
+import moilang.library.runtime.Runtime
+
+// Compiled releases have their own index. Source resolution must never
+// interpret a bytecode artifact as a .moi source file.
+class LibraryRegistry {
+    private method error(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    public method validRoot(root: string): bool {
+        let catalog = PackageCatalog()
+        let names = catalog.split(root,46)
+        return catalog.validName(root) && names.len() >= 2 && names[0] != "moilang" && names[0] != "mois" && names[0] != "builtin"
+    }
+
+    public method initialize(root: string): int {
+        if !validRoot(root) { return error("expected a qualified library name such as team.math") }
+        if Runtime.fileExists("moislang.properties") || Runtime.fileExists("Exports.moi") || Runtime.fileExists("Calculator.moi") {
+            return error("library files already exist")
+        }
+        let store = RegistryStore()
+        if !store.replace("Calculator.moi",textBytes("package " + root + "\n\npublic class Calculator {\n    public constructor() {}\n    public method twice(value: int32): int32 { return value * 2 }\n}\n")) ||
+           !store.replace("Exports.moi",textBytes("package " + root + "\nimport " + root + ".Calculator\n\nfunc main(): int { return 0 }\n")) ||
+           !store.replace("moislang.properties",textBytes("root.package=" + root + "\nproject.version=0.1.0\n")) {
+            return error("cannot write library project")
+        }
+        Console.printline("Edit Calculator.moi and import public units in Exports.moi, then run mpkg publish")
+        return 0
+    }
+
+    // Decode the bounded MON v1 envelope to check the package identity.
+    // Never execute the uploaded image or invoke the compiler on the server.
+    public method matchesRoot(data: int[], root: string): bool {
+        let text = ProjectText()
+        if data.len() < 78 || !text.startsWith(data,[77,79,78,1,0]) || (data[5] != 2 && data[5] != 3) { return false }
+        let size = data[6] * 65536 + data[7] * 256 + data[8]
+        if size < 4 || size > 4194304 { return false }
+        var raw: int[] = []
+        var pos = 77
+        var a = 1
+        var b = 0
+        while pos < data.len() {
+            var count = 1
+            var back = 0
+            if data[5] == 3 {
+                let control = data[pos]
+                pos = pos + 1
+                count = control + 1
+                if control >= 128 {
+                    if pos + 2 > data.len() { return false }
+                    back = data[pos] * 256 + data[pos + 1]
+                    pos = pos + 2
+                    if back == 0 || back > raw.len() { return false }
+                    count = control - 124
+                }
+            }
+            if raw.len() + count > size || (back == 0 && pos + count > data.len()) { return false }
+            while count > 0 {
+                var octet = 0
+                if back == 0 { octet = data[pos]; pos = pos + 1 }
+                else { octet = raw[raw.len() - back] }
+                raw.push(octet)
+                a = (a + octet) % 65521
+                b = (b + a) % 65521
+                count = count - 1
+            }
+        }
+        if raw.len() != size || b != data[9] * 256 + data[10] || a != data[11] * 256 + data[12] { return false }
+        if raw[0] + 3 > size || !text.same(text.slice(raw,1,raw[0]),textBytes(root)) { return false }
+        pos = 1 + raw[0]
+        var units = raw[pos] * 256 + raw[pos + 1]
+        if units == 0 || units > 1024 { return false }
+        pos = pos + 2
+        while units > 0 {
+            if pos >= size { return false }
+            let length = raw[pos]
+            if pos + length + 9 > size || !text.isIdentifier(raw,pos + 1,length) { return false }
+            pos = pos + length + 6
+            let bytes = raw[pos] * 65536 + raw[pos + 1] * 256 + raw[pos + 2]
+            pos = pos + 3
+            if bytes == 0 || pos + bytes > size { return false }
+            pos = pos + bytes
+            units = units - 1
+        }
+        return pos == size
+    }
+
+    private method validRow(fields: string[]): bool {
+        let catalog = PackageCatalog()
+        return fields.len() == 4 && validRoot(fields[0]) && catalog.version(fields[1],false) >= 0 &&
+            catalog.validFile("MON",fields[2]) && catalog.validFile("MlBC",fields[3])
+    }
+
+    private method validPair(fields: string[], dictionary: int[], image: int[]): bool {
+        let digest = PackageDigest()
+        let text = ProjectText()
+        return validRow(fields) && matchesRoot(dictionary,fields[0]) && image.len() >= 20 &&
+            text.startsWith(image,[77,76,66,67,1,0,0,0]) && digest.digest(dictionary) == fields[2] &&
+            digest.digest(image) == fields[3] && text.same(text.slice(dictionary,13,64),textBytes(fields[3]))
+    }
+
+    // An empty claim means a local or explicitly authorized publisher.
+    // The same process lock protects both first ownership and release creation.
+    public method commit(directory: string, root: string, body: string, claim: string): int {
+        let store = RegistryStore()
+        let catalog = PackageCatalog()
+        if textBytes(body).len() > 1048576 { return 413 }
+        let lines = catalog.split(body,10)
+        if lines.len() != 3 { return 400 }
+        let fields = catalog.split(lines[0],32)
+        if !validRow(fields) || fields[0] != root || !validPair(fields,store.decode(lines[1]),store.decode(lines[2])) { return 400 }
+        if !store.lock(directory) { return 503 }
+        let path = directory + "/libraries.v1"
+        let current = store.contents(path)
+        if !store.mayPublish(directory,root,claim) { return 403 }
+        let rows = catalog.split(current,10)
+        var i = 0
+        while i < rows.len() {
+            let previous = catalog.split(rows[i],32)
+            if !validRow(previous) { return 500 }
+            if previous[0] == root {
+                if previous[1] == fields[1] { return 409 }
+            }
+            i = i + 1
+        }
+        let updated = textBytes(current + lines[0] + "\n")
+        if updated.len() > 2097152 { return 413 }
+        let blob = directory + "/library-" + fields[2]
+        let payload = lines[1] + "\n" + lines[2]
+        if Runtime.fileExists(blob) {
+            if store.contents(blob) != payload { return 409 }
+        } else if !store.replace(blob,textBytes(payload)) { return 500 }
+        if !store.recordOwner(directory,root,claim) { return 500 }
+        if !store.replace(path,updated) { return 500 }
+        return 201
+    }
+
+    private method publish(registry: string, argc: int): int {
+        let text = ProjectText()
+        let catalog = PackageCatalog()
+        let store = RegistryStore()
+        let transport = RegistryHttp()
+        let report = ProjectReport(0,0,0,0,[])
+        let props = ProjectProperties(0,[],[],[],[],[],[],[])
+        props.load([46],text,report)
+        let root = bytesText(props.rootPackage)
+        let version = bytesText(props.projectVersion)
+        if report.failed() || !validRoot(root) || catalog.version(version,false) < 0 { return error("expected qualified root.package and project.version") }
+        if props.libraryCount() > 0 || Runtime.fileExists("mod.deps") || Runtime.fileExists("libs/mon.lock") {
+            return error("compiled publication currently requires a standalone library")
+        }
+        var stem = "build/" + root
+        if argc <= 2 {
+            let client = CompiledLibrary()
+            var compiler = Runtime.environment("MOIL")
+            if compiler == "" { compiler = "moil" }
+            let entry = bytesText(text.joinPath(props.sourceRoot(text),textBytes("Exports.moi")))
+            if client.launch("/bin/mkdir",["-p","build"]) != 0 ||
+               client.launch("/usr/bin/env",["-u","MOIL_REGISTRY_TOKEN","-u","MOIL_BKTREGISTRY_SECRET_ACCESS_KEY",compiler,"build",entry,"--emit-mon",root,"-o",stem + ".mlbc"]) != 0 {
+                return error("cannot compile Exports.moi")
+            }
+        } else {
+            if argc != 3 { return error("usage: mpkg publish [--lib <file.mon>]") }
+            let path = textBytes(Runtime.argument(2))
+            if path.len() <= 4 || !text.same(text.slice(path,path.len()-4,4),textBytes(".mon")) { return error("expected .mon file") }
+            stem = bytesText(text.slice(path,0,path.len()-4))
+        }
+        if !Runtime.fileExists(stem + ".mon") || !Runtime.fileExists(stem + ".mlbc") { return error("missing MON/MlBC pair") }
+        let dictionary = readBytes(stem + ".mon")
+        let image = readBytes(stem + ".mlbc")
+        if dictionary.len() + image.len() > 524288 { return error("library exceeds upload limit") }
+        let digest = PackageDigest()
+        let row = root + " " + version + " " + digest.digest(dictionary) + " " + digest.digest(image)
+        if !validPair(catalog.split(row,32),dictionary,image) { return error("invalid MON/MlBC pair or package mismatch") }
+        let body = row + "\n" + store.encode(dictionary) + "\n" + store.encode(image)
+        var status = 0
+        if transport.remote(registry) {
+            var response: int[] = []
+            let github = GitHubLogin()
+            if Runtime.environment("MOIL_REGISTRY_TOKEN") == "" && !github.load(registry) { return error("run mpkg login first") }
+            status = transport.request(registry,"/v1/libraries",body,response)
+        } else { status = commit(registry,root,body,"") }
+        if status == 409 { return error("release already exists, increment project.version") }
+        if status == 401 || status == 403 { return error("publisher not authorized for " + root) }
+        if status == 413 { return error("encoded upload exceeds 1 MiB") }
+        if status != 201 { Console.print("mpkg: library upload failed, status "); Console.printline(status); return 1 }
+        Console.printline("Published " + root + " " + version)
+        return 0
+    }
+
+    private method download(registry: string, path: string, route: string): string {
+        let transport = RegistryHttp()
+        let store = RegistryStore()
+        if !transport.remote(registry) { return store.contents(registry + "/" + path) }
+        var response: int[] = []
+        if transport.request(registry,"/v1/libraries" + route,"",response) != 200 { return "!" }
+        return bytesText(response)
+    }
+
+    public method dispatch(action: string, argc: int, registry: string): int {
+        if registry == "" { return error("missing registry") }
+        if action == "publish" { return publish(registry,argc) }
+        let catalog = PackageCatalog()
+        var root = ""
+        var version = ""
+        if action == "install" {
+            if argc < 2 || argc > 3 { return error("usage: mpkg install <root> [version]") }
+            root = Runtime.argument(1)
+            if argc == 3 { version = Runtime.argument(2) }
+            if !validRoot(root) || (argc == 3 && catalog.version(version,false) < 0) { return error("invalid library name or version") }
+        } else if argc == 3 { root = Runtime.argument(2) }
+        else if argc != 2 { return error("usage: mpkg search --lib [root]") }
+        let rows = catalog.split(download(registry,"libraries.v1",""),10)
+        var best = -1
+        var selected = ""
+        var i = 0
+        while i < rows.len() {
+            let fields = catalog.split(rows[i],32)
+            if !validRow(fields) { return error("invalid or unavailable library index") }
+            if root == "" || root == fields[0] {
+                if action == "search" { Console.printline(fields[0] + " " + fields[1]) }
+                let candidate = catalog.version(fields[1],false)
+                if candidate > best && (version == "" || fields[1] == version) {
+                    best = candidate
+                    selected = rows[i]
+                }
+            }
+            i = i + 1
+        }
+        if action == "search" { return 0 }
+        if best < 0 { return error("library release not found") }
+        let fields = catalog.split(selected,32)
+        let lines = catalog.split(download(registry,"library-" + fields[2],"/" + fields[2]),10)
+        if lines.len() != 2 { return error("missing library artifacts") }
+        let store = RegistryStore()
+        let dictionary = store.decode(lines[0])
+        let image = store.decode(lines[1])
+        if !validPair(fields,dictionary,image) { return error("invalid library artifacts") }
+        let client = CompiledLibrary()
+        if client.installPair(dictionary,image,root) != 0 { return 1 }
+        Console.printline("Installed " + fields[0] + " " + fields[1])
+        return 0
+    }
+}

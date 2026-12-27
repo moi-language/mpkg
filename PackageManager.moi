@@ -1,0 +1,258 @@
+package mpkg
+import mpkg.CompiledLibrary
+import mpkg.LibraryRegistry
+import mpkg.GitHubLogin
+import mpkg.PackageLock
+import mpkg.PackageCatalog
+import mpkg.PackageDigest
+import mpkg.RegistryStore
+import mpkg.RegistryHttp
+import mpkg.RegistryOrigin
+import mpkg.ProjectProperties
+import mpkg.ProjectReport
+import mpkg.ProjectText
+
+import moilang.library.io.Console
+import moilang.library.runtime.Runtime
+
+class PackageManager {
+    private method errorStatus(message: string): int {
+        Console.printline("mpkg: " + message)
+        return 1
+    }
+
+    private method contents(path: string): string {
+        if Runtime.fileExists(path) { return bytesText(readBytes(path)) }
+        return ""
+    }
+
+    private method storeFile(path: string, data: int[]): bool {
+        write_bytes(path, data)
+        let text = ProjectText()
+        return Runtime.fileExists(path) && text.same(data, readBytes(path))
+    }
+
+    private method submit(registry: string, body: string, yank: bool): int {
+        let transport = RegistryHttp()
+        let store = RegistryStore()
+        var status = 0
+        if transport.remote(registry) {
+            let github = GitHubLogin()
+            if Runtime.environment("MOIL_REGISTRY_TOKEN") == "" && !github.load(registry) { return errorStatus("run mpkg login first") }
+            var route = "/v1/publish"
+            if yank { route = "/v1/yank" }
+            var output: int[] = []
+            status = transport.request(registry,route,body,output)
+        } else {
+            status = store.commit(registry,body,yank,"")
+        }
+        if status == 200 || status == 201 { return 0 }
+        if status == 409 { return errorStatus("release already exists") }
+        if status == 401 || status == 403 { return errorStatus("publisher not authorized for this root") }
+        if status == 413 { return errorStatus("registry size limit exceeded") }
+        if status == 404 { return errorStatus("unknown release") }
+        if status == 503 { return errorStatus("registry lock unavailable") }
+        Console.print("mpkg: registry write failed, status ")
+        Console.printline(status)
+        return 1
+    }
+
+    private method publish(registry: string, argc: int, catalog: PackageCatalog, text: ProjectText): int {
+        var empty: int[] = []
+        var root: int[] = []
+        var source: int[] = []
+        var paths: int[] = []
+        var name: int[] = []
+        var release: int[] = []
+        var seen: int[] = []
+        var diagnostic: int[] = []
+        let report = ProjectReport(0,0,0,0,diagnostic)
+        let props = ProjectProperties(0,empty,root,source,paths,name,release,seen)
+        props.load([46], text, report)
+        if report.failed() { return errorStatus("invalid moislang.properties") }
+        let identity = bytesText(props.rootPackage)
+        let number = bytesText(props.projectVersion)
+        if text.negate(catalog.validName(identity)) || catalog.version(number, false) < 0 {
+            return errorStatus("expected root.package and project.version")
+        }
+        if props.libraryCount() > 0 { return errorStatus("replace local library.paths with mod.deps before publishing") }
+        let store = RegistryStore()
+        let hash = PackageDigest()
+        var names = ""
+        var hashes = ""
+        var sources = ""
+        var size = 0
+        var file = 1
+        while file < argc {
+            let symbol = Runtime.argument(file)
+            let key = textBytes(symbol)
+            if key.len() > 96 || text.negate(text.isIdentifier(key,0,key.len())) { return errorStatus("invalid export name") }
+            let path = text.joinPath(props.sourceRoot(text), textBytes(symbol + ".moi"))
+            if text.negate(text.fileExists(path)) { return errorStatus("missing " + bytesText(path)) }
+            let data = text.readFile(path)
+            size = size + data.len()
+            if size > 524288 { return errorStatus("package exceeds 512 KiB") }
+            let digest = hash.digest(data)
+            if text.negate(store.sourceMatches(data,identity,digest)) { return errorStatus("invalid source or package mismatch in " + symbol) }
+            if file > 1 { names = names + ","; hashes = hashes + "," }
+            names = names + symbol
+            hashes = hashes + digest
+            sources = sources + "\n" + store.encode(data)
+            file = file + 1
+        }
+        var row = identity + " " + number + " " + names + " " + hashes
+        let edges = catalog.split(contents("mod.deps"),32)
+        if text.negate(catalog.requirements(edges,0)) { return errorStatus("invalid mod.deps") }
+        var pos = 0
+        while pos < edges.len() { row = row + " " + edges[pos]; pos = pos + 1 }
+        if text.negate(catalog.validRow(row)) { return errorStatus("invalid or duplicate export") }
+        if submit(registry,row + sources,false) != 0 { return 1 }
+        Console.printline(row)
+        return 0
+    }
+
+
+
+    public method dispatch(argc: int, registry: string): int {
+        let catalog = PackageCatalog()
+        let text = ProjectText()
+        let origin = RegistryOrigin()
+        let official = registry == origin.base()
+        var action = ""
+        if argc >= 1 { action = Runtime.argument(0) }
+        if (action == "login" || action == "logout") && argc == 1 {
+            let github = GitHubLogin()
+            return github.login(registry,action == "logout")
+        }
+        if action == "publish" {
+            let github = GitHubLogin()
+            if official {
+                if argc != 4 { return errorStatus("usage: mpkg publish <package> <version> <full-commit-sha>") }
+                let path = github.publicationPath(Runtime.argument(1),Runtime.argument(2),Runtime.argument(3))
+                if path == "" { return errorStatus("invalid package, version or lowercase 40-digit commit") }
+                return github.review(registry,path)
+            }
+        }
+        let compiled = CompiledLibrary()
+        if catalog.sameString(action, "run") { return compiled.run(argc) }
+        let libraries = LibraryRegistry()
+        if action == "init" && argc == 3 && Runtime.argument(1) == "--lib" { return libraries.initialize(Runtime.argument(2)) }
+        if action == "install" && argc == 2 {
+            let path = textBytes(Runtime.argument(1))
+            if path.len() > 4 && text.same(text.slice(path,path.len()-4,4),textBytes(".mon")) { return compiled.install(Runtime.argument(1)) }
+        }
+        if action == "install" || (action == "publish" && (argc == 1 || Runtime.argument(1) == "--lib")) ||
+           (action == "search" && argc >= 2 && Runtime.argument(1) == "--lib") {
+            return libraries.dispatch(action, argc, registry)
+        }
+        let fetch = catalog.sameString(action, "fetch") && (argc == 1 || (argc == 2 && catalog.sameString(Runtime.argument(1),"--offline")))
+        let update = catalog.sameString(action, "update") && argc == 1
+        let publishMode = catalog.sameString(action, "publish") && argc >= 2 && argc <= 65
+        let search = catalog.sameString(action, "search") && (argc == 1 || argc == 2)
+        let yank = catalog.sameString(action, "yank") && argc == 3
+        let add = catalog.sameString(action, "add") && argc == 3
+        if text.negate(fetch || update || publishMode || search || yank || add) {
+            Console.printline("mpkg publish <package> <version> <full-commit-sha>  (HTTPS /v1 registry)")
+            Console.printline("mpkg login | logout | init --lib <root> | search --lib [root] | install <root> [version]")
+            Console.printline("usage: mpkg install <library.mon> | run [Main.moi [args...]] | search [root] | add <root> <requirement> | update | fetch [--offline]")
+            if catalog.sameString(action, "--help") { return 0 }
+            return 2
+        }
+        let offline = fetch && argc == 2
+        let locked = fetch && Runtime.fileExists("mod.lock")
+        if offline && text.negate(locked) { return errorStatus("offline fetch requires mod.lock") }
+        if catalog.sameString(registry,"") && text.negate(locked) { return errorStatus("missing registry") }
+        if publishMode { return publish(registry,argc,catalog,text) }
+        if yank {
+            if official { return errorStatus("contact the registry operator to withdraw a release") }
+            if text.negate(catalog.validName(Runtime.argument(1))) || catalog.version(Runtime.argument(2),false) < 0 { return errorStatus("invalid release") }
+            return submit(registry,Runtime.argument(1) + " " + Runtime.argument(2),true)
+        }
+        let store = RegistryStore()
+        let transport = RegistryHttp()
+        let network = transport.remote(registry)
+        var indexPath = registry + "/index.v1"
+        if locked { indexPath = "mod.lock" }
+        var raw = ""
+        if network && text.negate(locked) {
+            var response: int[] = []
+            if transport.request(registry,"/v1/index","",response) != 200 { return errorStatus("cannot download registry index") }
+            raw = bytesText(response)
+        } else {
+            raw = contents(indexPath)
+        }
+        let rows = catalog.split(raw,10)
+        var active: string[] = []
+        var index = 0
+        while index < rows.len() {
+            if network && text.negate(locked) && text.startsWith(textBytes(rows[index]),[33]) {
+                index = index + 1
+                continue
+            }
+            if text.negate(catalog.validRow(rows[index])) { return errorStatus("invalid index row in " + indexPath) }
+            let fields = catalog.split(rows[index],32)
+            if locked || network || text.negate(Runtime.fileExists(store.withdrawn(registry,fields))) {
+                active.push(rows[index])
+                if search && (argc == 1 || catalog.sameString(fields[0],Runtime.argument(1))) { Console.printline(rows[index]) }
+            }
+            index = index + 1
+        }
+        if search { return 0 }
+        if text.negate(add || Runtime.fileExists("mod.deps")) { return errorStatus("missing mod.deps") }
+        var direct = contents("mod.deps")
+        if add {
+            let dependency = Runtime.argument(1)
+            let range = Runtime.argument(2)
+            if text.negate(catalog.validName(dependency)) || catalog.version(range,true) < 0 { return errorStatus("invalid dependency") }
+            let previous = catalog.split(direct,32)
+            if text.negate(catalog.requirements(previous,0)) { return errorStatus("invalid mod.deps") }
+            direct = ""
+            var pos = 0
+            while pos < previous.len() {
+                if text.negate(catalog.sameString(previous[pos],dependency)) { direct = direct + previous[pos] + " " + previous[pos + 1] + "\n" }
+                pos = pos + 2
+            }
+            direct = direct + dependency + " " + range + "\n"
+        }
+        let requirements = catalog.split(direct,32)
+        if text.negate(catalog.requirements(requirements,0)) { return errorStatus("invalid mod.deps") }
+        let cache = PackageLock()
+        var result = raw
+        if locked {
+            if text.negate(cache.matches(active,direct,raw)) { return errorStatus("stale mod.lock, run mpkg update") }
+        } else { result = catalog.resolve(active,direct) }
+        if catalog.sameString(result,"") && requirements.len() > 0 { return errorStatus("missing, cyclic or incompatible dependencies") }
+        let resolved = catalog.split(result,10)
+        index = 0
+        while index < resolved.len() {
+            let fields = catalog.split(resolved[index],32)
+            let symbols = catalog.split(fields[2],44)
+            let hashes = catalog.split(fields[3],44)
+            var file = 0
+            while file < symbols.len() {
+                let local = cache.blob(symbols[file],hashes[file])
+                if text.negate(cache.verified(local,hashes[file])) {
+                    if offline || catalog.sameString(registry,"") { return errorStatus("missing or corrupt cache: " + local) }
+                    var data: int[] = []
+                    if network {
+                        var route = "/v1/" + local
+                        if !official { route = "/v1/blob/" + symbols[file] + "/" + hashes[file] }
+                        if transport.request(registry,route,"",data) != 200 { return errorStatus("cannot download " + symbols[file]) }
+                    } else {
+                        let remote = registry + "/" + local
+                        if text.negate(Runtime.fileExists(remote)) { return errorStatus("missing source: " + remote) }
+                        data = readBytes(remote)
+                    }
+                    if text.negate(store.sourceMatches(data,fields[0],hashes[file])) { return errorStatus("checksum or package mismatch: " + local) }
+                    if text.negate(storeFile(local,data)) { return errorStatus("cannot write cache") }
+                }
+                file = file + 1
+            }
+            index = index + 1
+        }
+        if add && text.negate(storeFile("mod.deps",textBytes(direct))) { return errorStatus("cannot write mod.deps") }
+        if text.negate(locked) && text.negate(storeFile("mod.lock",textBytes(result))) { return errorStatus("cannot write mod.lock") }
+        Console.print(result)
+        return 0
+    }
+}
