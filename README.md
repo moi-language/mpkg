@@ -1,6 +1,9 @@
 # mpkg
 
 The SDK client installs a local MON/MlBC pair with `mpkg install File.mon`.
+The POSIX and Windows installers support this workflow with Moil preview.13.
+Run the application with `mpkg run --locked --offline`. The project keeps
+its dictionaries in `libs/` and caches bytecode under `~/.moilang/mlbc/`.
 For GitHub publication and the native library tools, see the
 [native client](native/README.md). Build it separately with `make -C native test`
 using a compiler with the native host ABI. Its integration tests write only

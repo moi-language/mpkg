@@ -190,6 +190,19 @@ class ProjectCommands {
         i = 0
         while i < this.members.len() {
             let member = this.members[i]
+            let output = EnvironmentVariables.get("MPKG_RUN_IMAGE")
+            if command == "run" && output != "" {
+                let built = CheckedProcess().run(compiler,["build",member.entry(),"-o",output])
+                if !built.isSuccess() { return this.error("cannot launch Moil") }
+                if built.valueOr(1) != 0 { return built.valueOr(1) }
+                var launch: string[] = [output,"run"]
+                var j = 0
+                while j < this.options.len() {
+                    launch.push(this.options[j])
+                    j = j + 1
+                }
+                return CheckedProcess().run(compiler,launch).valueOr(1)
+            }
             let status = CheckedProcess().run(compiler,this.invocation(command,member))
             if !status.isSuccess() { return this.error("cannot launch Moil on this host, use --plan") }
             if status.valueOr(1) != 0 { return status.valueOr(1) }
