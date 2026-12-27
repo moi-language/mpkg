@@ -69,6 +69,42 @@ class OfficialSession {
         return "/publish/" + name + "/" + version + "/" + commit
     }
 
+    private method field(body: string, key: string): string {
+        let pairs = this.catalog.split(body,38)
+        var i = 0
+        while i < pairs.len() {
+            let pair = this.catalog.split(pairs[i],61)
+            if pair.len() == 2 && pair[0] == key { return pair[1] }
+            i = i + 1
+        }
+        return ""
+    }
+
+    // Some Worker regions cannot reach github.com. Only the public client
+    // ID crosses this boundary. GitHub's grant is exchanged in memory.
+    private method loginStep(status: string, body: string): string {
+        if state == "" && status == "503" && body == "github_http_525" {
+            state = "client"
+            input = ""
+            return "CLIENT /github/client"
+        }
+        if status != "200" { return "" }
+        if state == "client" {
+            if !safe(body,8,128) { return "" }
+            state = "device " + body
+            input = "client_id=" + body
+            return "DEVICE /login/device/code"
+        }
+        let current = this.catalog.split(state,32)
+        if current.len() == 2 && current[0] == "device" && safe(current[1],8,128) {
+            state = ""
+            let challenge = field(body,"device_code") + " " + field(body,"user_code") + " " +
+                field(body,"interval") + " " + field(body,"expires_in") + " " + current[1]
+            return poll(challenge)
+        }
+        return poll(body)
+    }
+
     private method poll(reply: string): string {
         var fields = this.catalog.split(reply,32)
         if state != "" {
@@ -76,7 +112,7 @@ class OfficialSession {
             if reply != "slow_down" && reply != "authorization_pending" { return "" }
             fields = this.catalog.split(state,32)
         }
-        if fields.len() != 4 || !safe(fields[0],40,40) { return "" }
+        if (fields.len() != 4 && fields.len() != 5) || !safe(fields[0],40,40) { return "" }
         if state == "" && !safe(fields[1],6,16) { return "" }
         if state != "" && fields[1] != "-" { return "" }
         var delay = number(fields[2])
@@ -85,6 +121,12 @@ class OfficialSession {
         if delay < 1 || delay > 60 || remaining < delay || remaining > 1800 { return "" }
         input = fields[0]
         state = input + " - " + decimal(delay) + " " + decimal(remaining - delay)
+        if fields.len() == 5 {
+            if !safe(fields[4],8,128) { return "" }
+            state = state + " " + fields[4]
+            input = "client_id=" + fields[4] + "&device_code=" + input + "&grant_type=urn:ietf:params:oauth:grant-type:device_code"
+            return "DIRECT " + decimal(delay) + " " + fields[1]
+        }
         return "POLL " + decimal(delay) + " " + fields[1]
     }
 
@@ -128,7 +170,7 @@ class OfficialSession {
         while true {
             if status != "" {
                 plan = ""
-                if action == "login" && status == "200" { plan = poll(body) }
+                if action == "login" { plan = loginStep(status,body) }
                 if action == "logout" && (status == "200" || status == "401") { plan = "DELETE" }
                 if plan == "" { return finish(action,status,body) }
             }
@@ -151,10 +193,11 @@ class OfficialSession {
             var route = parts[1]
             var option = "--data-binary"
             var data = input
-            if parts[0] == "POLL" {
+            if parts[0] == "POLL" || parts[0] == "DIRECT" {
                 if parts[2] != "-" { Console.printline("Open https://github.com/login/device and enter " + parts[2]) }
                 if !this.host.wait(parts[1]) { return error("login interrupted") }
                 route = "/github/poll"
+                if parts[0] == "DIRECT" { route = "/login/oauth/access_token" }
             }
             if parts[0] == "AUTH" {
                 let token = this.host.read(credential)
@@ -162,7 +205,20 @@ class OfficialSession {
                 option = "--header"
                 data = "Authorization: Bearer " + token + "\n"
             }
-            let response = this.host.request(route,option,data)
+            var response = this.host.request(route,option,data)
+            if parts[0] == "DIRECT" {
+                let lines = this.catalog.split(response,10)
+                if lines.len() != 2 || lines[1] != "200" { return error("GitHub unavailable") }
+                let problem = field(lines[0],"error")
+                if problem != "" { response = problem + "\n200" }
+                else {
+                    let access = field(lines[0],"access_token")
+                    if !safe(access,24,254) || field(lines[0],"token_type") != "bearer" || field(lines[0],"scope") != "" {
+                        return error("invalid GitHub authorization")
+                    }
+                    response = this.host.request("/github/session","--header","Authorization: Bearer " + access + "\n")
+                }
+            }
             let result = this.catalog.split(response,10)
             if result.len() < 1 || result.len() > 2 { return error("registry unavailable") }
             status = result[result.len()-1]

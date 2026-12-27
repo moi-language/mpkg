@@ -97,9 +97,27 @@ function Invoke-MpkgSession {
                 $url += $Matches[1]
                 $token = Read-MpkgSession $credential
                 $status = "Authorization: Bearer $token" | & curl.exe @http --request POST --header '@-' --url $url
+            } elseif ($arguments[0] -ceq 'login' -and $plan -cmatch '\ADIRECT ([1-9][0-9]?) (-|[A-Z0-9-]{6,16})\z') {
+                if ($Matches[2] -cne '-') { Write-Host "Open https://github.com/login/device and enter $($Matches[2])" }
+                Start-Sleep -Seconds ([int]$Matches[1])
+                $grant = & curl.exe -q -fsS --globoff --proto '=https' --max-time 30 --max-filesize 4096 --data-binary "@$payload" --url https://github.com/login/oauth/access_token
+                if ($LASTEXITCODE -ne 0) { throw 'GitHub unavailable' }
+                if ($grant -cmatch '(?:^|&)error=([a-z_]+)(?:&|$)') {
+                    [IO.File]::WriteAllText($body, $Matches[1])
+                    $status = '200'
+                } elseif ($grant -cmatch '(?:^|&)token_type=bearer(?:&|$)' -and $grant -cnotmatch '(?:^|&)scope=[^&]' -and
+                          $grant -cmatch '(?:^|&)access_token=(gho_[A-Za-z0-9_]{20,250})(?:&|$)') {
+                    "Authorization: Bearer $($Matches[1])" | & curl.exe @http --request POST --header '@-' --url "$url/github/session" | ForEach-Object { $status = $_ }
+                } else { throw 'Invalid GitHub authorization' }
+                $grant = $null
+                $Matches = $null
             } else {
                 if ($plan -ceq 'POST /github/device') {
                     $url += '/github/device'
+                } elseif ($plan -ceq 'CLIENT /github/client') {
+                    $url += '/github/client'
+                } elseif ($plan -ceq 'DEVICE /login/device/code') {
+                    $url = 'https://github.com/login/device/code'
                 } elseif ($plan -cmatch '\APOLL ([1-9][0-9]?) (-|[A-Z0-9-]{6,16})\z') {
                     if ($Matches[2] -cne '-') { Write-Host "Open https://github.com/login/device and enter $($Matches[2])" }
                     Start-Sleep -Seconds ([int]$Matches[1])

@@ -16,7 +16,23 @@ function Assert-Private($file) {
 function curl.exe {
     $url = $args[-1]
     $destination = $args[[array]::IndexOf($args,'--output') + 1]
-    if ($url -ceq 'https://mpkg.aggitech.com/v1/github/device') { $response = ('d' * 40) + ' TEST-CODE 1 60' }
+    $global:LASTEXITCODE = 0
+    if ($url -ceq 'https://mpkg.aggitech.com/v1/github/device' -and $global:fixture.StartsWith('2')) {
+        [IO.File]::WriteAllText($destination,'github_http_525')
+        return '503'
+    }
+    if ($url -ceq 'https://mpkg.aggitech.com/v1/github/client') { $response = 'app-example' }
+    elseif ($url -ceq 'https://github.com/login/device/code') {
+        $response = 'device_code=' + ('d' * 40) + '&user_code=TEST-CODE&interval=1&expires_in=60'
+    }
+    elseif ($url -ceq 'https://github.com/login/oauth/access_token') {
+        return 'access_token=gho_' + ('x' * 36) + '&token_type=bearer&scope='
+    }
+    elseif ($url -ceq 'https://mpkg.aggitech.com/v1/github/session') {
+        if (($input | Out-String).Trim() -cne ('Authorization: Bearer gho_' + ('x' * 36))) { throw 'Invalid grant' }
+        $response = $global:fixture
+    }
+    elseif ($url -ceq 'https://mpkg.aggitech.com/v1/github/device') { $response = ('d' * 40) + ' TEST-CODE 1 60' }
     elseif ($url -ceq 'https://mpkg.aggitech.com/v1/github/poll') { $response = $global:fixture }
     else {
         Assert-Private $credential

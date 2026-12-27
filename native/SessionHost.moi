@@ -49,7 +49,8 @@ class SessionHost {
     }
 
     public method request(route: string, option: string, data: string): string {
-        let url = "https://mpkg.aggitech.com/v1" + route
+        var url = "https://mpkg.aggitech.com/v1" + route
+        if route == "/login/device/code" || route == "/login/oauth/access_token" { url = "https://github.com" + route }
         let github = GitHubLogin()
         return github.capture("/usr/bin/curl",["-q","--silent","--globoff","--proto","=https","--max-time","30","--max-filesize","4096",option,"@-","--request","POST","--write-out","\\n%{http_code}","--url",url],data)
     }
