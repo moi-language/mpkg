@@ -12,7 +12,10 @@ if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
 # The VM owns the GitHub protocol. Its private scratch files carry the
 # challenge and registry credential, never command arguments or stdout.
 function Get-MpkgAuthDirectory {
-    $directory = [IO.Directory]::CreateDirectory((Join-Path $env:HOME '.moilang/auth'))
+    if (![IO.Path]::IsPathRooted($env:HOME)) { throw 'Absolute HOME required' }
+    $root = [IO.Directory]::CreateDirectory((Join-Path $env:HOME '.moilang'))
+    if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid mpkg home' }
+    $directory = [IO.Directory]::CreateDirectory((Join-Path $root.FullName 'auth'))
     if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid mpkg auth directory' }
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $acl = [Security.AccessControl.DirectorySecurity]::new()
@@ -22,6 +25,27 @@ function Get-MpkgAuthDirectory {
         $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
     Set-Acl -LiteralPath $directory.FullName -AclObject $acl
     return $directory.FullName
+}
+
+# File.Replace can preserve the old destination DACL. Protect both files
+# explicitly, including credentials left by an earlier installation.
+function Protect-MpkgSession([string]$file) {
+    $attributes = [IO.File]::GetAttributes($file)
+    if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+        throw 'Invalid session file'
+    }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.FileSecurity]::new()
+    $acl.SetOwner($user)
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow'))
+    Set-Acl -LiteralPath $file -AclObject $acl
+    $actual = Get-Acl -LiteralPath $file
+    $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    if (!$actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
+        $rules[0].AccessControlType -ne 'Allow' -or $actual.GetOwner([Security.Principal.SecurityIdentifier]) -ne $user) {
+        throw 'Cannot protect mpkg session'
+    }
 }
 
 function Read-MpkgSession([string]$file) {
@@ -37,6 +61,7 @@ function Invoke-MpkgSession {
     $arguments = $args
     $auth = Get-MpkgAuthDirectory
     $credential = Join-Path $auth 'official.session'
+    if (Test-Path -LiteralPath $credential) { Protect-MpkgSession $credential }
     $work = (New-Item -ItemType Directory -Path (Join-Path $auth ([IO.Path]::GetRandomFileName()))).FullName
     $previous = $env:MPKG_SESSION_DIR
     try {
@@ -52,9 +77,11 @@ function Invoke-MpkgSession {
             if ($output.Count -ne 1) { throw 'Invalid mpkg session request' }
             $plan = $output[0]
             if ($plan -ceq 'SAVE' -and $arguments[0] -ceq 'login') {
+                Protect-MpkgSession $payload
                 $null = Read-MpkgSession $payload
                 if ([IO.File]::Exists($credential)) { [IO.File]::Replace($payload,$credential,[NullString]::Value) }
                 else { [IO.File]::Move($payload,$credential) }
+                Protect-MpkgSession $credential
                 'Signed in with GitHub for 24 hours'
                 $script:clientStatus = 0
                 return

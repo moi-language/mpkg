@@ -1,0 +1,29 @@
+name: Windows session permissions
+on:
+  push:
+    branches: [github-session]
+  pull_request:
+    paths: [mpkg.ps1, test-session.ps1, OfficialSession.moi, SessionHost.moi, .github/workflows/windows-session.yml]
+permissions:
+  contents: read
+jobs:
+  session:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build VM client and test the PowerShell adapter on NTFS
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'moil.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'compiler'
+          curl.exe -q -fsSL --proto '=https' --proto-redir '=https' -o $zip https://github.com/moislang/moil/releases/download/v0.1.0-preview.13/moil-0.1.0-preview.13-windows-x86_64.zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '1724547e4f3fac6487caac11c97c8b8724bb3ceff1ac173991cff94a126c89df') { throw 'Invalid compiler archive' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $env:MOIL = Join-Path $dir 'moil.exe'
+          & $env:MOIL build Main.moi -o mpkg.mlbc
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          & .\test-session.ps1
