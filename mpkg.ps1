@@ -48,7 +48,7 @@ if ($args.Count -eq 2 -and $args[0] -ceq 'install') {
     try {
         & $compiler $image run @args
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        if ([IO.File]::Exists($lock)) { [IO.File]::Replace($pins,$lock,$null) }
+        if ([IO.File]::Exists($lock)) { [IO.File]::Replace($pins,$lock,[NullString]::Value) }
         else { [IO.File]::Move($pins,$lock) }
     } finally {
         [IO.File]::Delete($pins)

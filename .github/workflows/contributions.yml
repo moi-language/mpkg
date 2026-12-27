@@ -53,3 +53,29 @@ jobs:
       - name: Exercise project contracts
         run: |
           moil run Contracts.moi
+
+  windows-lock:
+    name: Replace MON lock with Windows PowerShell
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:HOME = Join-Path $env:RUNNER_TEMP 'SDK home'
+          New-Item -ItemType Directory -Path $env:HOME | Out-Null
+          Set-Location $env:HOME
+          Copy-Item "$env:GITHUB_WORKSPACE\mpkg.ps1" .
+          New-Item -ItemType File -Path mpkg.mlbc | Out-Null
+          # Stub only the compiler output. Exercise the installed adapter twice.
+          $env:MOIL = Join-Path $env:HOME 'compiler.cmd'
+          '@echo %PIN%>libs\.mpkg-install\mon.lock' | Set-Content $env:MOIL -Encoding Ascii
+          foreach ($pin in 'first','second') {
+            $env:PIN = $pin
+            & powershell.exe -NoProfile -File .\mpkg.ps1 install Library.mon
+            if ($LASTEXITCODE -ne 0 -or (Get-Content libs/mon.lock) -ne $pin) { throw 'Lock replacement failed' }
+            if (Test-Path libs/.mpkg-install) { throw 'Staging directory left behind' }
+          }
