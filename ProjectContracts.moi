@@ -6,7 +6,7 @@ import mpkg.Project
 
 // Fresh test directory. The test harness supplies an empty member directory.
 func main(): int {
-    if Files.exists("moislang.properties") || Files.exists("mpkg.workspace") { return 1 }
+    if Project.hasProperties("") || Files.exists("mpkg.workspace") { return 1 }
     if ProjectCommands().run(["init","../outside"]) != 1 { return 2 }
     if ProjectCommands().run(["init","demo-app"]) != 0 { return 3 }
     if ProjectCommands().run(["init","overwrite"]) != 1 { return 4 }
@@ -32,5 +32,11 @@ func main(): int {
     if !Files.writeText("mpkg.yaml","formatVersion: 1\nrootPackage: ok\nsourceDir: ../out\n") || Project("").load() { return 23 }
     if !Files.writeText("mpkg.yaml","formatVersion: 2\nrootPackage: ok\n") || Project("").load() { return 24 }
     if !Files.writeText("mpkg.yaml","formatVersion: 1\nrootPackage: demo_app\n") || !Project("").load() { return 25 }
+    if app.read("moilang.properties") == "" || app.read("moilang.properties") != app.read("moislang.properties") { return 26 }
+    let member = Project("member/")
+    if !member.load() || member.root != "other" { return 27 }
+    if !Files.writeText("member/moilang.properties","! canonical\nroot.package = current\nsource.dir = src\n") { return 28 }
+    let current = Project("member/")
+    if !current.load() || current.root != "current" { return 29 }
     return 0
 }

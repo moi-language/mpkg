@@ -52,7 +52,7 @@ integration: all $(BUILD_DIR)/local
 		cd "$$work/lib"; "$$mpkg" add demo.math '^1.0.0'; "$$mpkg" publish Answer; \
 		cd "$$work/app"; "$$mpkg" add demo.lib '^1.0.0'; "$$mpkg" update; \
 		"$$compiler" build Main.moi -o app.mlbc; \
-		cp Main.moi moislang.properties mod.deps mod.lock "$$work/clean/"; \
+		cp Main.moi moilang.properties moislang.properties mod.deps mod.lock "$$work/clean/"; \
 		"$$mpkg" yank demo.math 1.0.0; \
 		cd "$$work/clean"; "$$mpkg" fetch; unset MPKG_TEST_DIRECTORY; "$$mpkg" fetch --offline; \
 		"$$compiler" build Main.moi -o app.mlbc; cmp app.mlbc "$$work/app/app.mlbc"; \
@@ -78,9 +78,9 @@ publication: all $(BUILD_DIR)/local $(BUILD_DIR)/publisher-contracts
 		if "$$client" publish --lib build/team.math.mon; then exit 1; fi; \
 		"$$contracts" github:1 0.1.0 created; "$$contracts" github:2 0.2.0 forbidden; \
 		"$$contracts" github:1 0.1.0 conflict; "$$contracts" github:1 0.2.0 created; \
-		printf 'root.package=team.math\nproject.version=0.2.0\n' > moislang.properties; \
+		printf 'root.package=team.math\nproject.version=0.2.0\n' > moilang.properties; \
 		"$$client" publish; "$$client" search --lib | grep 'team.math 0.2.0'; \
-		cd app; echo root.package=customer > moislang.properties; \
+		cd app; echo root.package=customer > moilang.properties; \
 		printf '%s\n' 'package customer' 'import team.math.Calculator' 'func main(): int { return Calculator().twice(21) }' > Main.moi; \
 		"$$client" install team.math 0.1.0; "$$client" install team.math; unset MPKG_TEST_DIRECTORY; \
 		result=0; "$$client" run || result=$$?; test "$$result" = 42; echo 'PASS compiled publishing'

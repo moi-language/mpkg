@@ -21,7 +21,7 @@ permissions:
   actions: read
 jobs:
   ingest:
-    if: github.repository == 'moislang/mpkg' && github.ref == 'refs/heads/main'
+    if: github.repository == 'moi-language/mpkg' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

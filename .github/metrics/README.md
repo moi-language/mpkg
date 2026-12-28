@@ -5,9 +5,9 @@ once on the separate Cloudflare D1 database `moil-metrics`. Set mpkg Actions
 variables `MOIL_METRICS_ACCOUNT_ID`, `MOIL_METRICS_DATABASE_ID`, and secret
 `MOIL_METRICS_D1_TOKEN` with D1 edit permission for that Cloudflare account.
 If the built-in token cannot read public Moil artifacts, configure
-`MOIL_METRICS_READ_TOKEN` with Actions read on moislang/moil.
-The sender uses `MPKG_DISPATCH_TOKEN` in moislang/moil with Contents write
-on moislang/mpkg only. Both workflows must land on the default branches.
+`MOIL_METRICS_READ_TOKEN` with Actions read on moi-language/moil.
+The sender uses `MPKG_DISPATCH_TOKEN` in moi-language/moil with Contents write
+on moi-language/mpkg only. Both workflows must land on the default branches.
 
 The `moil-metrics-v1` repository event supplies run_id, attempt and revision.
 Manual replay accepts the same coordinates. Only completed Moil push and

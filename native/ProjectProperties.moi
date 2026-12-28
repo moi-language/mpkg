@@ -2,7 +2,7 @@ package mpkg
 import mpkg.ProjectText
 import mpkg.ProjectReport
 
-// moislang.properties (SPEC-0003): one `key=value` or `key: value` per
+// moilang.properties (SPEC-0003): one `key=value` or `key: value` per
 // line, `#` and `!` start comment lines, keys and values are trimmed. No
 // escapes or continuation lines. Keys: project.name, project.version,
 // root.package, source.dir (default `.`) and library.paths (comma-separated
@@ -22,9 +22,10 @@ class ProjectProperties {
     public var projectVersion: int[]
     public var seen: int[]
 
-    // Reads `<folder>/moislang.properties` when it exists.
+    // Reads `<folder>/moilang.properties` when it exists.
     public method load(folder: int[], text: ProjectText, report: ProjectReport): unit {
-        let path = text.joinPath(folder, text.propertiesName())
+        var path = text.joinPath(folder, text.propertiesName())
+        if text.negate(text.fileExists(path)) { path = text.joinPath(folder, textBytes("moislang.properties")) }
         if text.negate(text.fileExists(path)) { return }
         text.appendBytes(directory, folder)
         found = 1

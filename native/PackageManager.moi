@@ -69,7 +69,7 @@ class PackageManager {
         let report = ProjectReport(0,0,0,0,diagnostic)
         let props = ProjectProperties(0,empty,root,source,paths,name,release,seen)
         props.load([46], text, report)
-        if report.failed() { return errorStatus("invalid moislang.properties") }
+        if report.failed() { return errorStatus("invalid project properties") }
         let identity = bytesText(props.rootPackage)
         let number = bytesText(props.projectVersion)
         if text.negate(catalog.validName(identity)) || catalog.version(number, false) < 0 {

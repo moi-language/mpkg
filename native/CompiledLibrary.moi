@@ -48,7 +48,7 @@ class CompiledLibrary {
         let store = RegistryStore()
         let digest = PackageDigest()
         let home = Runtime.environment("HOME")
-        if home == "" || !Runtime.fileExists("moislang.properties") { return error("expected HOME and a project directory") }
+        if home == "" || (!Runtime.fileExists("moilang.properties") && !Runtime.fileExists("moislang.properties")) { return error("expected HOME and a project directory") }
         let imageId = digest.digest(image)
         if dictionary.len() < 78 || !text.startsWith(dictionary, [77,79,78,1,0]) ||
            (dictionary[5] != 2 && dictionary[5] != 3) || !text.startsWith(image, [77,76,66,67,1,0,0,0]) ||
@@ -95,12 +95,12 @@ class CompiledLibrary {
     public method run(argc: int): int {
         var entry = "Main.moi"
         if argc > 1 { entry = Runtime.argument(1) }
-        else if Runtime.fileExists("moislang.properties") {
+        else if Runtime.fileExists("moilang.properties") || Runtime.fileExists("moislang.properties") {
             let text = ProjectText()
             let report = ProjectReport(0, 0, 0, 0, [])
             let props = ProjectProperties(0, [], [], [], [], [], [], [])
             props.load([46], text, report)
-            if report.failed() { return error("invalid moislang.properties") }
+            if report.failed() { return error("invalid project properties") }
             entry = bytesText(text.joinPath(props.sourceRoot(text), textBytes("Main.moi")))
         }
         var compiler = Runtime.environment("MOIL")

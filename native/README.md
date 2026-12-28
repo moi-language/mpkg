@@ -4,6 +4,11 @@ Manage Moi packages and project dependencies. This directory contains the
 native client, dependency solver, manifests, lock verification, source
 cache, registry transports and CGI service. All application code is Moi.
 
+New libraries use `moilang.properties`. The native client also reads the
+previous `moislang.properties` name when the canonical file is absent.
+For a compiler that only reads the previous name, copy the canonical file
+to that name after editing it.
+
 ## Build and install
 
 Use the native ARM64 Moil preview with byte conversion and registry host
@@ -29,11 +34,11 @@ operations. Moil reads pinned sources offline during builds.
 
 The compiler consumes a content-pinned snapshot of PackageCatalog.moi,
 PackageDigest.moi and PackageLock.moi. Update their checksums in
-moislang/moil when changing this contract.
+moi-language/moil when changing this contract.
 
 ## Submit a version to the existing Moi Registry
 
-Use the existing [publisher application and grants](https://github.com/moislang/registry/blob/main/PUBLISHING.md).
+Use the existing [publisher application and grants](https://github.com/moi-language/registry/blob/main/PUBLISHING.md).
 The client sets both `MPKG_PROXY` and `MOIL_REGISTRY` to
 `https://mpkg.aggitech.com` on startup, including for subprocesses.
 Inherited values cannot redirect requests. The client adds `/v1` for API
@@ -53,7 +58,7 @@ and is passed to curl through stdin. `mpkg login` on this endpoint tests
 authorization only. Publication performs its own sign-in.
 
 HTTP 202 means queued for review. An operator must approve the owner
-in [owners.yaml](https://github.com/moislang/registry/blob/main/worker/owners.yaml)
+in [owners.yaml](https://github.com/moi-language/registry/blob/main/worker/owners.yaml)
 and follow the review and release process. This API accepts a public commit
 reference. It does not ingest MON/MlBC files. The installed CLI uses this review flow for every publication.
 
@@ -81,10 +86,10 @@ Edit Calculator.moi and list public units as imports in Exports.moi.
 `mpkg publish` asks Moil to compile the exports and uploads only the
 paired MON and MlBC. Keep application logic and secrets out of Exports.moi.
 To upload an existing pair use `mpkg publish --lib build/team.math.mon`.
-Increment `project.version` in moislang.properties before publishing a
+Increment `project.version` in moilang.properties before publishing a
 new version. A published version cannot be overwritten.
 
-In another project with moislang.properties, set the same registry and run
+In another project with moilang.properties, set the same registry and run
 
 ```sh
 mpkg search --lib
@@ -136,7 +141,7 @@ and offline execution without a GitHub account.
 
 ## Compiled libraries
 
-In a project with `moislang.properties`, install a local distribution pair.
+In a project with `moilang.properties`, install a local distribution pair.
 The compiler emits both files in the producer's output directory.
 
 ```sh
@@ -178,7 +183,7 @@ An empty index returns no rows and exit status 0. The client fetches
 `/v1/index` and checks the digest of each `/v1/.moil-<sha256>-<symbol>.moipkg`.
 Run `make integration` to exercise a two-file dependency offline.
 
-Commit `moislang.properties`, `mod.deps`, `mod.lock` and sources. Ignore
+Commit `moilang.properties`, `mod.deps`, `mod.lock` and sources. Ignore
 `.moil-*.moipkg`. Run `mpkg fetch` after a clean checkout. Build and run
 check local files only. Existing single-file rows and locks remain valid.
 

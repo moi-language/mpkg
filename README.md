@@ -93,7 +93,11 @@ requirement. Supply an exact version as the second argument to pin it.
 The YAML mapping generates `mod.deps` for the compiler. When migrating an
 existing project, keep its declarations identical or use `mpkg add`.
 With no mapping, legacy projects keep their own `mod.deps`.
-Project commands refresh the generated `moislang.properties` for Moil.
+Project commands refresh the generated `moilang.properties` for Moil.
+The generated `moislang.properties` mirror keeps preview SDKs working.
+mpkg checks both files for its generation marker before replacing either.
+For projects without YAML, mpkg reads `moilang.properties` first and falls
+back to `moislang.properties`. Keep one hand-written manifest per project.
 Edit the YAML and run `mpkg check` before using Moil directly. Projects with
 only a hand-written properties file still work. The adapter refuses to
 replace a file that lacks its generation marker.
@@ -196,7 +200,7 @@ requires independent deployment testing. No package scripts are executed.
 ## Shared compiler contract
 
 Keep version selection within the marked region of `PackageCatalog.moi`.
-[Moil](https://github.com/moislang/moil) adapts the remaining catalog checks,
+[Moil](https://github.com/moi-language/moil) adapts the remaining catalog checks,
 `PackageDigest.moi` and `PackageLock.moi` for its offline bootstrap.
 Run `make mpkg-compare MPKG_REPO="$MPKG_REPO"` in Moil to compare a
 reviewed mpkg checkout with its pinned snapshot.

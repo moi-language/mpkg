@@ -28,13 +28,13 @@ class LibraryRegistry {
 
     public method initialize(root: string): int {
         if !validRoot(root) { return error("expected a qualified library name such as team.math") }
-        if Runtime.fileExists("moislang.properties") || Runtime.fileExists("Exports.moi") || Runtime.fileExists("Calculator.moi") {
+        if Runtime.fileExists("moilang.properties") || Runtime.fileExists("moislang.properties") || Runtime.fileExists("Exports.moi") || Runtime.fileExists("Calculator.moi") {
             return error("library files already exist")
         }
         let store = RegistryStore()
         if !store.replace("Calculator.moi",textBytes("package " + root + "\n\npublic class Calculator {\n    public constructor() {}\n    public method twice(value: int32): int32 { return value * 2 }\n}\n")) ||
            !store.replace("Exports.moi",textBytes("package " + root + "\nimport " + root + ".Calculator\n\nfunc main(): int { return 0 }\n")) ||
-           !store.replace("moislang.properties",textBytes("root.package=" + root + "\nproject.version=0.1.0\n")) {
+           !store.replace("moilang.properties",textBytes("root.package=" + root + "\nproject.version=0.1.0\n")) {
             return error("cannot write library project")
         }
         Console.printline("Edit Calculator.moi and import public units in Exports.moi, then run mpkg publish")

@@ -1,5 +1,6 @@
 package mpkg
 
+import mpkg.Project
 import mpkg.PackageCatalog
 import mpkg.PackageDigest
 import mpkg.PackageLock
@@ -35,7 +36,7 @@ class MonInstaller {
 
     public method install(path: string): int {
         let home = EnvironmentVariables.get("HOME")
-        if home == "" || !Files.exists("moislang.properties") { return this.fail("expected HOME and a project directory") }
+        if home == "" || !Project.hasProperties("") { return this.fail("expected HOME and a project directory") }
         if !Strings.endsWith(path,".mon") { return this.fail("expected a .mon file") }
         let name = textBytes(path)
         var stem: int[] = []

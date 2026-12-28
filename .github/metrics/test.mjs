@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
-import {inventory,parseReport,benchmark} from './data.mjs'
+import {inventory,parseReport,benchmark,verifyRun} from './data.mjs'
 
 const db = new DatabaseSync(':memory:')
 db.exec(readFileSync(new URL('schema.sql',import.meta.url),'utf8'))
@@ -14,6 +14,11 @@ for (const bad of ['<html>',entry+'\n'+entry,entry+' broken',entry.slice(1,-3)])
   assert.throws(()=>inventory(bad,'now'))
 
 const run = {id:100,run_attempt:1,head_sha:'a'.repeat(40),head_branch:"topic's",event:'push',created_at:'2026-01-01',conclusion:'failure'}
+const source = {...run,status:'completed',path:'.github/workflows/native-c.yml',head_repository:{full_name:'moi-language/moil'}}
+verifyRun(source,'100','1',run.head_sha)
+for (const wrong of [{head_repository:{full_name:'fork/moil'}},{path:'.github/workflows/other.yml'},{run_attempt:2},{event:'pull_request'}]) {
+  assert.throws(()=>verifyRun({...source,...wrong},'100','1',run.head_sha,true))
+}
 const header = 'schema,version,revision,run_id,attempt,target,level,workload,qualification,status,pairs,checksum,moi_p50_us,moi_p95_us,moi_p99_us,c_p50_us,c_p95_us,c_p99_us,ratio_ppm,lower_ppm,upper_ppm,rss'
 const prefix = '1,dev-'+run.head_sha+','+run.head_sha+',100,1,aarch64-apple-darwin,-O2,'
 const artifact = 'native-c-dev-'+run.head_sha+'-aarch64-apple-darwin-O2-100-1'
