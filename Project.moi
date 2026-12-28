@@ -18,6 +18,8 @@ class Project {
     private var request: string = ""
     private var base: string = ""
     private var schema: bool = false
+    private var extras: string = ""
+    private var extraMetadata: string = ""
     private var seen: string[] = []
 
     public constructor(prefix: string) { folder = prefix }
@@ -105,6 +107,40 @@ class Project {
         return true
     }
 
+    // Moil rejects unknown keys. Keep extension values as inert comments
+    // in the compiler adapter and as structured data in metadata.
+    private method extra(line: string): bool {
+        let data = textBytes(line)
+        var key: int[] = []
+        var i = 0
+        while i < data.len() && data[i] != 58 {
+            key.push(data[i])
+            i = i + 1
+        }
+        let name = bytesText(key)
+        if !PackageCatalog().validName(name) || !Strings.startsWith(line,name + ": ") { return false }
+        if name == "project.name" || name == "project.version" || name == "root.package" ||
+           name == "source.dir" || name == "library.paths" || Strings.contains(this.extras,"# " + name + " = ") { return false }
+        i = i + 2
+        var value: int[] = []
+        var end = data.len()
+        if i < end && (data[i] == 34 || data[i] == 39) {
+            if end <= i + 1 || data[end-1] != data[i] { return false }
+            i = i + 1
+            end = end - 1
+        }
+        while i < end {
+            let b = data[i]
+            if b < 32 || b > 126 || b == 34 || b == 39 || b == 92 || b == 35 { return false }
+            value.push(b)
+            i = i + 1
+        }
+        if value.len() == 0 { return false }
+        this.extras = this.extras + "# " + name + " = " + bytesText(value) + "\n"
+        this.extraMetadata = this.extraMetadata + "\n      " + name + ": " + Yaml.quote(bytesText(value))
+        return true
+    }
+
     public method withDependencies(fields: string[]): string {
         var result = this.base + "dependencies:\n"
         var i = 0
@@ -121,19 +157,32 @@ class Project {
         let catalog = PackageCatalog()
         let lines = catalog.split(this.read(this.manifest),10)
         var nested = false
+        var properties = false
+        var hasProperties = false
         var i = 0
         while i < lines.len() {
             let raw = lines[i]
             let line = Strings.trimAscii(raw)
-            if this.manifest == "mpkg.yaml" && line == "dependencies:" && raw == line {
+            if this.manifest == "mpkg.yaml" && line == "properties:" && raw == line {
+                if hasProperties { return false }
+                hasProperties = true
+                properties = true
+                nested = false
+                this.base = this.base + raw + "\n"
+            } else if this.manifest == "mpkg.yaml" && line == "dependencies:" && raw == line {
                 if this.mapped { return false }
                 this.mapped = true
                 nested = true
+                properties = false
             } else if this.manifest == "mpkg.yaml" && line != "" && !Strings.startsWith(line,"#") &&
                       (Strings.startsWith(raw," ") || Strings.startsWith(raw,"\t")) {
-                if !nested || !Strings.startsWith(raw,"  " + line) || !this.requirement("  " + line) { return false }
+                if !Strings.startsWith(raw,"  " + line) { return false }
+                if properties {
+                    if !this.extra(line) { return false }
+                    this.base = this.base + raw + "\n"
+                } else if !nested || !this.requirement("  " + line) { return false }
             } else {
-                if line != "" && !Strings.startsWith(line,"#") { nested = false }
+                if line != "" && !Strings.startsWith(line,"#") { nested = false; properties = false }
                 this.base = this.base + raw + "\n"
                 if !this.property(line) { return false }
             }
@@ -159,6 +208,7 @@ class Project {
             }
             if this.mapped { body = body + generated }
         }
+        body = body + this.extras
         if current == body { return true }
         return Files.writeText(path,body)
     }
@@ -186,6 +236,7 @@ class Project {
         result = result + "\n    version: " + Yaml.quote(this.version)
         result = result + "\n    manifest: " + Yaml.quote(this.folder + this.manifest)
         result = result + "\n    libraryPaths: " + Yaml.quote(this.libraries)
+        if this.extraMetadata != "" { result = result + "\n    properties:" + this.extraMetadata }
         result = result + "\n    targets:"
         if Files.exists(this.entry()) { result = result + "\n      - " + Yaml.quote(this.entry()) }
         else { result = result + " []" }

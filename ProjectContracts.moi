@@ -3,6 +3,7 @@ package mpkg
 import moilang.library.runtime.files.Files
 import mpkg.ProjectCommands
 import mpkg.Project
+import moilang.library.text.Strings
 
 // Fresh test directory. The test harness supplies an empty member directory.
 func main(): int {
@@ -32,5 +33,16 @@ func main(): int {
     if !Files.writeText("mpkg.yaml","formatVersion: 1\nrootPackage: ok\nsourceDir: ../out\n") || Project("").load() { return 23 }
     if !Files.writeText("mpkg.yaml","formatVersion: 2\nrootPackage: ok\n") || Project("").load() { return 24 }
     if !Files.writeText("mpkg.yaml","formatVersion: 1\nrootPackage: demo_app\n") || !Project("").load() { return 25 }
+    if !Files.exists("mpkg.schema.json") { return 26 }
+    let manifest = "formatVersion: 1\nrootPackage: demo_app\nproperties:\n"
+    let extra = "  docs.url: \"https://example.org/docs\"\n  author: \"Demo Team\"\n"
+    let project = Project("")
+    if !Files.writeText("mpkg.yaml",manifest + extra) || !project.load() { return 27 }
+    if !Strings.contains(project.read("moislang.properties"),"# author = Demo Team\n") { return 28 }
+    if !Strings.contains(project.metadata(),"docs.url: \"https://example.org/docs\"") { return 29 }
+    if !Strings.contains(project.withDependencies(["example","1.0.0"]),extra) { return 30 }
+    if !Files.writeText("mpkg.yaml",manifest + extra + extra) || Project("").load() { return 31 }
+    if !Files.writeText("mpkg.yaml",manifest + "  root.package: override\n") || Project("").load() { return 32 }
+    if !Files.writeText("mpkg.yaml",manifest + extra) || !Project("").load() { return 33 }
     return 0
 }

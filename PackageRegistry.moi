@@ -19,6 +19,8 @@ class PackageRegistry {
     private var available: string[] = []
     private var withdrawnRows: bool[] = []
 
+    public static method publicRoot(): string { return "https://mpkg.aggitech.com/v1" }
+
     public constructor(directory: string, channel: RegistryTransport) {
         location = directory
         transport = channel
@@ -109,6 +111,25 @@ class PackageRegistry {
 
     public method latest(name: string): string {
         if !this.load() { return "" }
+        return this.newest(name)
+    }
+
+    // Index validation restricts package names and versions to JSON-safe ASCII.
+    public method suggestions(): string {
+        var result = ""
+        var i = 0
+        while i < this.available.len() {
+            let fields = this.catalog.split(this.available[i],32)
+            if this.catalog.find(this.available,fields[0],"") == i {
+                if result != "" { result = result + "," }
+                result = result + "\"" + fields[0] + "\":{\"allOf\":[{\"$ref\":\"#/definitions/requirement\"}],\"default\":\"" + this.newest(fields[0]) + "\"}"
+            }
+            i = i + 1
+        }
+        return result
+    }
+
+    private method newest(name: string): string {
         var best = -1
         var result = ""
         var i = 0
@@ -227,10 +248,30 @@ class PackageRegistry {
     }
 
     /// Recheck incoming bytes before they can replace the local cached copy.
-    public method fetchFile(file: string, expected: string, destination: string): bool {
+    public method fetchFile(root: string, version: string, symbol: string, expected: string, destination: string): bool {
         if location == "" { return false }
-        let path = this.path(file)
-        if !this.transport.exists(path) { this.requestFile(file); return false }
+        let file = PackageLock().blob(symbol,expected)
+        var path = this.path(file)
+        if !this.transport.exists(path) {
+            if this.transport.failed() { return false }
+            // Only recover missing public blobs. The caller validated the lock row.
+            let configured = EnvironmentVariables.get("MOIL_REGISTRY")
+            if configured != "" && configured != "https://mpkg.aggitech.com" { this.requestFile(file); return false }
+            let base = "https://raw.githubusercontent.com/moislang/" + root + "/"
+            let release = base + "v" + version + "/" + symbol + ".moi"
+            let latest = base + "HEAD/" + symbol + ".moi"
+            if location == EnvironmentVariables.get("MPKG_VM_MIRROR") {
+                if !Files.writeText(this.path("recovery"),release + "\n" + latest) { return false }
+                this.requestFile(file)
+                return false
+            }
+            if location != PackageRegistry.publicRoot() { return false }
+            path = release
+            if !this.transport.exists(path) {
+                if this.transport.failed() || !this.transport.exists(latest) { return false }
+                path = latest
+            }
+        }
         let source = this.transport.read(path)
         if this.transport.failed() || source == "" || !this.catalog.sameString(PackageDigest().digest(textBytes(source)), expected) { return false }
         return this.transport.write(destination, source) && PackageLock().verified(destination, expected)

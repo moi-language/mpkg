@@ -3,6 +3,21 @@ package mpkg
 // YAML 1.2 double-quoted scalars. Escape control characters, quotes and
 // backslashes with exactly two hex digits so VM hosts need no shell parser.
 class Yaml {
+    public static method schema(packages: string): string {
+        var schema = "{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"title\":\"mpkg.yaml\",\"type\":\"object\",\n"
+        schema = schema + "\"required\":[\"formatVersion\",\"rootPackage\"],\"additionalProperties\":false,\"properties\":{\n"
+        schema = schema + "\"formatVersion\":{\"const\":1},\n"
+        schema = schema + "\"name\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_./,+-]+$\",\"description\":\"Project name (project.name)\"},\n"
+        schema = schema + "\"version\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_./,+-]+$\",\"description\":\"Project version (project.version)\",\"default\":\"0.1.0\"},\n"
+        schema = schema + "\"rootPackage\":{\"type\":\"string\",\"pattern\":\"^(?!(?:mois[.]compiler|moilang[.]library)(?:[.]|$))[A-Za-z_][A-Za-z_0-9]*(?:[.][A-Za-z_][A-Za-z_0-9]*)*$\",\"maxLength\":128,\"description\":\"Root package (root.package)\"},\n"
+        schema = schema + "\"sourceDir\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_./,+-]+$\",\"description\":\"Relative source directory (source.dir)\",\"default\":\".\"},\n"
+        schema = schema + "\"libraryPaths\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_./,+-]+$\",\"description\":\"Comma-separated library folders (library.paths)\"},\n"
+        schema = schema + "\"dependencies\":{\"type\":\"object\",\"description\":\"Package names and exact or caret requirements\",\"propertyNames\":{\"type\":\"string\",\"pattern\":\"^(?!(?:mois[.]compiler|moilang[.]library)(?:[.]|$))[A-Za-z_][A-Za-z_0-9]*(?:[.][A-Za-z_][A-Za-z_0-9]*)*$\",\"maxLength\":128},\"additionalProperties\":{\"$ref\":\"#/definitions/requirement\"},\"properties\":{" + packages + "}},\n"
+        schema = schema + "\"properties\":{\"type\":\"object\",\"description\":\"Additional metadata\",\"propertyNames\":{\"type\":\"string\",\"pattern\":\"^(?!(?:mois[.]compiler|moilang[.]library)(?:[.]|$))[A-Za-z_][A-Za-z_0-9]*(?:[.][A-Za-z_][A-Za-z_0-9]*)*$\",\"maxLength\":128,\"not\":{\"enum\":[\"project.name\",\"project.version\",\"root.package\",\"source.dir\",\"library.paths\"]}},\"additionalProperties\":{\"type\":\"string\",\"pattern\":\"^[^\\\"'#\\\\\\\\\\\\x00-\\\\x1f\\\\x7f-\\\\uffff]+$\"}}\n"
+        schema = schema + "},\"definitions\":{\"requirement\":{\"type\":\"string\",\"pattern\":\"^\\\\^?(0|[1-9][0-9]{0,3})([.](0|[1-9][0-9]{0,3})){2}$\"}}}\n"
+        return schema
+    }
+
     public static method quote(value: string): string {
         let digits = textBytes("0123456789abcdef")
         let bytes = textBytes(value)

@@ -5,6 +5,7 @@ import moilang.library.runtime.files.Files
 import moilang.library.runtime.variables.EnvironmentVariables
 import mpkg.PackageCatalog
 import mpkg.Project
+import mpkg.Yaml
 import mpkg.PackageLock
 import mpkg.PackageRegistry
 import mpkg.RegistryTransport
@@ -26,6 +27,7 @@ class PackageClient {
         Console.printline("  publish [<name> <version> <File.moi>...]")
         Console.printline("  publish --manifest <File.moi>...")
         Console.printline("  search [name-fragment]")
+        Console.printline("  schema [--registry] | completions powershell (Windows driver)")
         Console.printline("  withdraw <name> <version>")
     }
 
@@ -38,7 +40,7 @@ class PackageClient {
         var root = EnvironmentVariables.get("MOIL_REGISTRY")
         let mirror = EnvironmentVariables.get("MPKG_VM_MIRROR")
         if mirror != "" { root = mirror }
-        if root == "" || root == "https://mpkg.aggitech.com" { root = "https://mpkg.aggitech.com/v1" }
+        if root == "" || root == "https://mpkg.aggitech.com" { root = PackageRegistry.publicRoot() }
         return PackageRegistry(root,transport)
     }
 
@@ -64,7 +66,7 @@ class PackageClient {
             while j < symbols.len() {
                 let file = store.blob(symbols[j], hashes[j])
                 if !store.verified(folder + file, hashes[j]) {
-                    if offline || !source.fetchFile(file, hashes[j], folder + file) {
+                    if offline || !source.fetchFile(fields[0], fields[1], symbols[j], hashes[j], folder + file) {
                         return this.error("missing or corrupt source for " + fields[0] + "." + symbols[j])
                     }
                 }
@@ -163,6 +165,16 @@ class PackageClient {
     public method run(args: string[]): int {
         if args.len() == 0 { this.help(); return 2 }
         let command = args[0]
+        if command == "schema" && args.len() == 1 {
+            Console.printline(Yaml.schema(""))
+            return 0
+        }
+        if command == "schema" && args.len() == 2 && args[1] == "--registry" {
+            let registry = this.registry()
+            if !registry.load() { return this.error("cannot load registry index") }
+            Console.printline(Yaml.schema(registry.suggestions()))
+            return 0
+        }
         if (command == "--help" || command == "-h" || command == "help") && args.len() == 1 {
             this.help()
             return 0

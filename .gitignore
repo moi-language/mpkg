@@ -2,3 +2,4 @@
 *.mlbc
 /build/
 .moil-*.moipkg
+/libs/.moil-*.mon

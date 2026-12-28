@@ -79,6 +79,9 @@ name: "demo-app"
 version: "0.1.0"
 rootPackage: "demo_app"
 sourceDir: "."
+properties:
+  author: "Demo Team"
+  docs.url: "https://example.org/demo"
 dependencies:
   demo.math: "^1.0.0"
 ```
@@ -86,10 +89,30 @@ dependencies:
 The version 1 reader accepts these keys plus `libraryPaths`. It requires
 `formatVersion` and `rootPackage`. Values use portable ASCII names and paths,
 with optional single or double quotes. Full-line comments are supported.
-Only `dependencies` supports nesting. Indent each package by two spaces.
+Indent entries in `dependencies` and `properties` by two spaces.
+Extra properties use dotted identifiers and nonempty printable ASCII strings.
+Quote values containing spaces or colons. Quotes inside values, backslashes
+and hash signs are unsupported. Compiler keys are reserved. Moil rejects
+unknown keys, so mpkg writes extra properties as comments in the generated
+file and exposes their values under each member in `mpkg metadata --format-version 1`.
 Aliases, escapes, duplicate keys and unknown keys are rejected.
 `mpkg add demo.math` selects the highest active release and saves its caret
 requirement. Supply an exact version as the second argument to pin it.
+The installed PowerShell and POSIX launchers use a MON-capable compiler
+(Moil preview.13) to run `moil mon pack` and `moil mon inspect` for each
+locked export after `add`, `fetch` or `update`. The resulting binary archive
+is `libs/.moil-<source-sha256>-<export>.mon`. The digest in the name identifies
+the original source in `mod.lock`. The archive has its own internal checksum.
+The preview compiler still reads `.moil-<sha256>-<export>.moipkg` from the
+project root. Keep that cache for offline use. `mpkg fetch --locked --offline`
+can regenerate the archives from it. Ignore both `libs/.moil-*.mon` and
+`.moil-*.moipkg` in version control.
+
+A source archive is distinct from a compiled library dictionary. The latter
+is produced by `moil build <entry> --emit-mon <root.package> -o <library.mlbc>`
+and requires the matching bytecode. The SDK's `mpkg install` uses this pair.
+The separate object codec in `moilang.library.serialization.mon` handles
+scalar objects and methods, not library archives.
 The YAML mapping generates `mod.deps` for the compiler. When migrating an
 existing project, keep its declarations identical or use `mpkg add`.
 With no mapping, legacy projects keep their own `mod.deps`.
@@ -97,6 +120,27 @@ Project commands refresh the generated `moislang.properties` for Moil.
 Edit the YAML and run `mpkg check` before using Moil directly. Projects with
 only a hand-written properties file still work. The adapter refuses to
 replace a file that lacks its generation marker.
+
+### Completions
+
+`init` and `new` generate an offline `mpkg.schema.json` and link it from
+`mpkg.yaml` for editors using YAML Language Server. For an existing project,
+put `# yaml-language-server: $schema=./mpkg.schema.json` on the first line.
+Use `mpkg schema` for the offline schema or refresh the file with active
+package names and suggested caret versions from the current registry.
+
+```powershell
+$schema = mpkg schema --registry
+if ($LASTEXITCODE -eq 0) { $schema | Set-Content -Encoding ascii mpkg.schema.json }
+```
+
+To enable Windows command, option, package and version completion in the
+current PowerShell session, run the following or add it to `$PROFILE`.
+Completing package names or versions calls `mpkg search`.
+
+```powershell
+mpkg completions powershell | Out-String | Invoke-Expression
+```
 
 `check`, `build` and `run` select `Main.moi` in the configured `source.dir`.
 `test` selects that directory. Pass compiler or application arguments after
@@ -181,7 +225,12 @@ runtime support a process-scoped registry lock and file replacement.
 Installed launchers set `MPKG_PROXY` and `MOIL_REGISTRY` to
 `https://mpkg.aggitech.com`. The public API uses `/v1`. Local registry
 examples target direct development builds. Windows and Linux SDK adapters use curl to fetch only requested files. The raw VM
-uses local directories. Publishing always needs an explicit destination.
+uses local directories. For a missing blob (HTTP 404) on the default public
+registry, Windows and native clients try the source at
+`moislang/<package>` on GitHub, first at `v<version>` and then at `HEAD`
+if the tag path is missing. Only a file named `<export>.moi` with the exact
+locked SHA-256 is accepted. Direct clients using a custom registry disable this fallback.
+Offline fetch never contacts either host. Publishing always needs an explicit destination.
 Remote writes need native process capture and a compatible
 `/usr/bin/curl`. Configure an HTTPS registry and `MOIL_REGISTRY_TOKEN`
 for authenticated POST operations. For signed PUT, set
