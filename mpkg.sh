@@ -1,13 +1,19 @@
 #!/bin/sh
 set -eu
 home=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-if [ "${1:-}" = install ] && [ "${2:-}" = --native ]; then
+if [ "${2:-}" = --native ] && { [ "${1:-}" = install ] || [ "${1:-}" = add ] || [ "${1:-}" = complete ]; }; then
+    if [ "$1" = add ]; then
+        MPKG_NATIVE_STAGE=$(mktemp -d)
+        export MPKG_NATIVE_STAGE
+        trap 'rm -f "$MPKG_NATIVE_STAGE/source"; rmdir "$MPKG_NATIVE_STAGE"' EXIT
+    fi
     if [ -z "${MOI_FOREIGN:-}" ]; then
         if [ -x "$home/bin/moi-foreign" ]; then MOI_FOREIGN="$home/bin/moi-foreign"
         else MOI_FOREIGN=$(command -v moi-foreign || true); fi
         export MOI_FOREIGN
     fi
-    exec "$home/libexec/mpkg/native-install" "$@"
+    "$home/libexec/mpkg/native-install" "$@"
+    exit $?
 fi
 MOIL=$(command -v "${MOIL:-moil}") || { echo "mpkg: moil is required" >&2; exit 1; }
 case "$MOIL" in /*) ;; *) MOIL="$PWD/$MOIL" ;; esac

@@ -1,0 +1,185 @@
+package mpkg.nativeInstall
+
+import moilang.library.collections.list.ArrayList
+import moilang.library.io.Console
+import moilang.library.runtime.files.CheckedFiles
+import moilang.library.runtime.files.FileMetadata
+import moilang.library.runtime.process.CheckedProcess
+import moilang.library.text.Strings
+
+// Completion parses the complete project catalog before emitting any this.names.
+// A malformed row must never turn into a partially valid installation plan.
+public class NativeCatalog {
+    public var moduleName: string = ""
+    public var source: string = ""
+    public var digest: string = ""
+    private var names: ArrayList<string>
+    private var seen: ArrayList<string>
+
+    public constructor() {
+        names = ArrayList<string>()
+        seen = ArrayList<string>()
+    }
+
+    private method letter(c: int): bool {
+        return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    }
+
+    private method digit(c: int): bool { return c >= 48 && c <= 57 }
+
+    private method identifier(value: string, module: bool): bool {
+        let bytes = textBytes(value)
+        if bytes.len() == 0 || bytes.len() > 96 || !letter(bytes[0]) { return false }
+        if module && (bytes.len() > 60 || bytes[0] > 90 || Strings.startsWith(value, "MoiForeign")) { return false }
+        for c in bytes {
+            if !letter(c) && !digit(c) && (module || (c != 45 && c != 95)) { return false }
+        }
+        return true
+    }
+
+    private method hex(value: string, size: int): bool {
+        let bytes = textBytes(value)
+        if bytes.len() != size { return false }
+        for c in bytes {
+            if !digit(c) && (c < 97 || c > 102) { return false }
+        }
+        return true
+    }
+
+    private method split(value: string, delimiter: int): string[] {
+        let fields = ArrayList<string>()
+        var field = ArrayList<int>()
+        for c in textBytes(value) {
+            if c == delimiter {
+                fields.add(bytesText(field.snapshot()))
+                field = ArrayList<int>()
+            } else { field.add(c) }
+        }
+        fields.add(bytesText(field.snapshot()))
+        return fields.snapshot()
+    }
+
+    private method validSource(language: string, path: string, hash: string): bool {
+        if textBytes(path).len() > 1024 { return false }
+        if language == "cpp" && !Strings.endsWith(path, ".cpp") { return false }
+        if language == "c" && !Strings.endsWith(path, ".c") { return false }
+        if language == "rust" && !Strings.endsWith(path, ".rs") { return false }
+        let parts = split(path, 47)
+        var i = 0
+        if hash != "" {
+            if !hex(hash, 64) || !Strings.startsWith(path, "https://raw.githubusercontent.com/") { return false }
+            if parts.len() < 7 || !hex(parts[5], 40) { return false }
+            i = 3
+        }
+        while i < parts.len() {
+            let part = parts[i]
+            if part == "" || part == "." || part == ".." || Strings.startsWith(part, "-") { return false }
+            for c in textBytes(part) {
+                if !letter(c) && !digit(c) && c != 95 && c != 45 && c != 46 { return false }
+            }
+            i = i + 1
+        }
+        return true
+    }
+
+    private method before(a: string, b: string): bool {
+        let x = textBytes(a)
+        let y = textBytes(b)
+        var i = 0
+        while i < x.len() && i < y.len() {
+            if x[i] != y[i] { return x[i] < y[i] }
+            i = i + 1
+        }
+        return x.len() < y.len()
+    }
+
+    private method regular(path: string, limit: int): bool {
+        let info = CheckedFiles().metadata(path).valueOr(FileMetadata(0,0,0,0))
+        return info.isFile() && info.sizeBytes > 0 && info.sizeBytes <= limit
+    }
+
+    private method localSource(project: string, path: string): bool {
+        let host = CheckedProcess()
+        var current = project
+        for part in split(path, 47) {
+            current = current + "/" + part
+            if host.run("/bin/test", ["-L", current]).valueOr(2) != 1 { return false }
+        }
+        return true
+    }
+
+    private method row(fields: string[], language: string, project: string, requested: string, complete: bool): bool {
+        if fields.len() < 4 || fields.len() > 5 || this.seen.count() >= 512 { return false }
+        let lang = fields[0]
+        if lang != "c" && lang != "cpp" && lang != "rust" { return false }
+        let name = fields[1]
+        if !identifier(name, false) || !identifier(fields[2], true) { return false }
+        var hash = ""
+        if fields.len() == 5 {
+            hash = fields[4]
+            if hash == "" { return false }
+        }
+        if !validSource(lang, fields[3], hash) { return false }
+        let key = lang + "/" + name
+        var i = 0
+        while i < this.seen.count() {
+            if this.seen.get(i, "") == key { return false }
+            i = i + 1
+        }
+        this.seen.add(key)
+        if lang != language { return true }
+        if complete && !Strings.startsWith(name, requested) { return true }
+        if !complete && name != requested { return true }
+        var location = fields[3]
+        if hash == "" {
+            if !complete && !localSource(project, location) { return false }
+            location = project + "/" + location
+            if !regular(location, 1048576) { return true }
+        }
+        if complete {
+            var low = 0
+            var high = this.names.count()
+            while low < high {
+                let mid = (low + high) / 2
+                if before(this.names.get(mid, ""), name) { low = mid + 1 }
+                else { high = mid }
+            }
+            return this.names.insert(low, name)
+        }
+        moduleName = fields[2]
+        source = location
+        digest = hash
+        return true
+    }
+
+    public method load(language: string, project: string, requested: string, complete: bool): bool {
+        let path = project + "/mpkg.native"
+        if !regular(path, 65536) { return false }
+        let result = CheckedFiles().readLines(path)
+        if !result.isSuccess() { return false }
+        let empty: string[] = []
+        for line in result.valueOr(empty) {
+            if line != "" && !Strings.startsWith(line, "#") {
+                if !row(split(line, 9), language, project, requested, complete) { return false }
+            }
+        }
+        if complete {
+            for name in this.names.snapshot() { Console.printline(name) }
+        }
+        return true
+    }
+
+    // Downloads are opt-in via add, restricted to pinned, single-file HTTPS
+    // origins. Check both transport status and byte digest before writing.
+    public method download(stage: string): string {
+        if digest == "" || !Strings.startsWith(stage, "/") { return "" }
+        let host = CheckedProcess()
+        let data = host.capture("/usr/bin/curl", ["-q", "--globoff", "--proto", "=https", "--fail", "--silent", "--max-time", "30", "--max-filesize", "1048576", "--url", source], "").valueOr("")
+        if data == "" || textBytes(data).len() > 1048576 { return "" }
+        let actual = host.capture("/usr/bin/shasum", ["-a", "256"], data).valueOr("")
+        if !Strings.startsWith(actual, digest + "  ") { return "" }
+        let path = stage + "/source"
+        if !CheckedFiles().writeExclusive(path, data) { return "" }
+        return path
+    }
+}

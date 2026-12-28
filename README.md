@@ -258,3 +258,52 @@ Run `make test-native-install` to test argument boundaries and status
 propagation. Set `TEST_MOI_FOREIGN` and `MOIL` to absolute executable paths
 to also build and run the three-language integration test. The Windows
 launcher rejects this mode until its host ABI is supported.
+
+### Complete and add native libraries
+
+Create `mpkg.native` alongside `moislang.properties` in a trusted project.
+Each row has four tab-separated fields for language, library name, Moi
+module and project-relative source. For example, if `vendor/math.cpp`
+contains `int add_values(int a, int b) { return a + b; }`, add a row
+and install its typed API with these commands.
+
+```sh
+printf 'cpp\tmath\tMathApi\tvendor/math.cpp\n' >> mpkg.native
+mpkg complete --native cpp ma
+mpkg add --native cpp math
+```
+
+The last command accepts an optional project directory. Import
+`sample.MathApi` when the root package is `sample` and call
+`MathApi.addValues(20, 22)`. Link the printed native object as above.
+The catalog, MON cache and lock files remain unchanged.
+
+With `PREFIX` set to the installation root, Bash users can run
+`source "$PREFIX/share/bash-completion/completions/mpkg"`. In Zsh, add
+`fpath=("$PREFIX/share/zsh/site-functions" $fpath)` before
+`autoload -Uz compinit && compinit`. Type `mpkg add --native cpp `
+and press Tab. The installed completion commands filter locally by
+language and case-sensitive prefix without fetching or executing code.
+
+Library names start with an ASCII letter and allow digits, hyphens and
+underscores (96 characters maximum). Modules start with an uppercase
+ASCII letter and contain letters and digits (60 characters maximum).
+The MoiForeign prefix is reserved. Blank lines and lines starting with
+`#` are ignored. Duplicate names within a language or invalid rows reject
+the entire catalog. Limits are 512 entries and 64 KiB. Local files must
+be regular, nonempty, at most 1 MiB, with extension `.c`, `.cpp` or
+`.rs`. Use only ASCII letters, digits, periods, underscores and hyphens
+in each path segment. Avoid leading hyphens, traversal and symlinks.
+
+For downloadable single-file libraries, use a fourth field of the form
+`https://raw.githubusercontent.com/OWNER/REPOSITORY/COMMIT/path/file.c`
+and a fifth tab-separated field containing the expected SHA-256.
+The commit must be a full 40-digit lowercase hexadecimal Git ID and the
+digest must have 64 lowercase hex digits. The macOS launcher stages the
+verified UTF-8 source in a temporary directory and removes it after
+the installer exits. Redirects are disabled. Supply the digest from a
+trusted source. A matching digest establishes byte identity only.
+Review sources before adding them, including any compile-time side effects.
+Use `TEST_NATIVE_NETWORK=1 sh test-native-catalog.sh` after building to
+verify a public pinned download and rejection of a mismatched hash using
+a recording adapter that never compiles the downloaded fixture.

@@ -1,0 +1,14 @@
+#compdef mpkg
+_mpkg() {
+    local -a libraries
+    case $CURRENT in
+        2) compadd -- add install build check run test fetch new init metadata search update login logout whoami publish withdraw ;;
+        3) [[ $words[2] == add ]] && compadd -- --native ;;
+        4) [[ $words[2] == add && $words[3] == --native ]] && compadd -- c cpp rust ;;
+        5) if [[ $words[2] == add && $words[3] == --native && $words[4] == (c|cpp|rust) ]]; then
+               libraries=("${(@f)$(command mpkg complete --native "$words[4]" "$PREFIX" 2>/dev/null)}")
+               [[ -n $libraries[1] ]] && compadd -- "$libraries[@]"
+           fi ;;
+    esac
+}
+_mpkg "$@"

@@ -34,7 +34,7 @@ install: build/mpkg install-native
 	install -m 755 build/mpkg "$(DESTDIR)$(PREFIX)/libexec/mpkg/client"
 
 .PHONY: install-native test-native-install
-build/native-install: native-install/Main.moi native-install/moislang.properties
+build/native-install: $(wildcard native-install/*.moi) native-install/moislang.properties
 	mkdir -p build
 ifeq ($(shell uname -sm),Darwin arm64)
 	"$(MOIL)" build native-install/Main.moi --emit-asm aarch64-apple-darwin -o "$@.s"
@@ -47,6 +47,10 @@ install-native: build/native-install
 	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/libexec/mpkg"
 	install -m 755 build/native-install "$(DESTDIR)$(PREFIX)/libexec/mpkg/native-install"
 	install -m 755 mpkg.sh "$(DESTDIR)$(PREFIX)/bin/mpkg"
+	install -d "$(DESTDIR)$(PREFIX)/share/zsh/site-functions" "$(DESTDIR)$(PREFIX)/share/bash-completion/completions"
+	install -m 644 completions/_mpkg "$(DESTDIR)$(PREFIX)/share/zsh/site-functions/_mpkg"
+	install -m 644 completions/mpkg.bash "$(DESTDIR)$(PREFIX)/share/bash-completion/completions/mpkg"
 
 test-native-install: build/native-install
+	sh test-native-catalog.sh
 	sh test-native-install.sh

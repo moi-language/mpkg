@@ -52,6 +52,11 @@ if test -n "${TEST_MOI_FOREIGN:-}"; then
     expect 0 c MathApi 'api sample.c'
     expect 0 cpp DoubleApi api.cpp "$PWD"
     expect 0 rust AnswerApi api.rs
+    printf "c\tmath\tMathApi\tmath.c\ncpp\tdouble\tDoubleApi\tapi.cpp\nrust\tanswer\tAnswerApi\tapi.rs\n" >mpkg.native
+    cp "api sample.c" math.c
+    "$mpkg" add --native c math
+    "$mpkg" add --native cpp double "$PWD"
+    "$mpkg" add --native rust answer
     grep -q 'public interface MathApiSdk' src/MathApi.moi
     cat >src/Main.moi <<'MOI'
 package sample
