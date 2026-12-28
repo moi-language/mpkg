@@ -29,7 +29,24 @@ test-native: build/mpkg
 	"$(MOIL)" build ProjectContracts.moi --native -o build/project
 	sh test.sh "$(MOIL)" "$(CURDIR)/build/mpkg" native
 
-install: build/mpkg
+install: build/mpkg install-native
 	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/libexec/mpkg"
 	install -m 755 build/mpkg "$(DESTDIR)$(PREFIX)/libexec/mpkg/client"
+
+.PHONY: install-native test-native-install
+build/native-install: native-install/Main.moi native-install/moislang.properties
+	mkdir -p build
+ifeq ($(shell uname -sm),Darwin arm64)
+	"$(MOIL)" build native-install/Main.moi --emit-asm aarch64-apple-darwin -o "$@.s"
+	clang -arch arm64 "$@.s" -o "$@"
+else
+	"$(MOIL)" build native-install/Main.moi --native -o "$@"
+endif
+
+install-native: build/native-install
+	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/libexec/mpkg"
+	install -m 755 build/native-install "$(DESTDIR)$(PREFIX)/libexec/mpkg/native-install"
 	install -m 755 mpkg.sh "$(DESTDIR)$(PREFIX)/bin/mpkg"
+
+test-native-install: build/native-install
+	sh test-native-install.sh

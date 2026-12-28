@@ -218,3 +218,43 @@ Keep version selection within the marked region of `PackageCatalog.moi`.
 `PackageDigest.moi` and `PackageLock.moi` for its offline bootstrap.
 Run `make mpkg-compare MPKG_REPO="$MPKG_REPO"` in Moil to compare a
 reviewed mpkg checkout with its pinned snapshot.
+
+## Install native SDK bindings on macOS arm64
+
+The POSIX launcher has a separate Moi entry point for local C, C++ and
+Rust source installation. This path does not fetch packages, take a MON
+lock, or change the registry cache. It requires the matching `moi-foreign`
+generator from [moislang/moil#217](https://github.com/moislang/moil/issues/217)
+and the relevant host toolchain. Use trusted local source files only.
+Supported declarations follow the generator's checked scalar ABI.
+
+To update an existing POSIX installation, set `PREFIX` to its installation
+root. The following target builds the native installer and replaces the
+launcher while keeping the existing general-purpose client. Put the
+generator next to `mpkg` or on PATH. An absolute `MOI_FOREIGN` path takes
+precedence over both locations.
+
+```sh
+make install-native MOIL="$COMPILER" PREFIX="$PREFIX"
+mpkg install --native c MathApi math.c
+mpkg install --native cpp DoubleApi double.cpp
+mpkg install --native rust AnswerApi answer.rs /absolute/path/to/project
+```
+
+The optional project directory defaults to the current directory. The
+project must contain `moislang.properties` with a root package and an
+existing source directory. The generator prints the Moi import and native
+object path. For a project with package `sample` and source directory
+`src`, import `sample.MathApi` and build with the foreign ABI enabled.
+Include all generated objects and any other required native libraries
+when linking.
+
+```sh
+moil build src/Main.moi -O3 --foreign-abi --emit-asm aarch64-apple-darwin -o main.s
+clang++ main.s MathApi_ffi.c.o DoubleApi_ffi.cpp.o AnswerApi_ffi.rs.o -o app
+```
+
+Run `make test-native-install` to test argument boundaries and status
+propagation. Set `TEST_MOI_FOREIGN` and `MOIL` to absolute executable paths
+to also build and run the three-language integration test. The Windows
+launcher rejects this mode until its host ABI is supported.

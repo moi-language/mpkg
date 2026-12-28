@@ -170,6 +170,10 @@ function Invoke-MpkgClient {
         if ($mirror) { Remove-Item -LiteralPath $mirror -Recurse -Force }
     }
 }
+if ($args.Count -ge 2 -and $args[0] -ceq "install" -and $args[1] -ceq "--native") {
+    [Console]::Error.WriteLine("mpkg: native SDK installation currently requires macOS arm64")
+    exit 2
+}
 if ($args.Count -eq 2 -and $args[0] -ceq 'install') {
     New-Item -ItemType Directory -Force -Path 'libs', (Join-Path $env:HOME '.moilang/mlbc') | Out-Null
     $stage = (New-Item -ItemType Directory -Path 'libs/.mpkg-install').FullName
