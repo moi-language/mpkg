@@ -1,4 +1,5 @@
 package mpkg
+import moilang.library.collections.array.Array
 
 // SHA-256 over raw source bytes. Mask additions to unsigned 32-bit words.
 class PackageDigest {
@@ -19,23 +20,24 @@ class PackageDigest {
             430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,
             1955562222,2024104815,(80246804 + (1 << 31)),(214368776 + (1 << 31)),(280952826 + (1 << 31)),(609250539 + (1 << 31)),(1056547831 + (1 << 31)),(1181841650 + (1 << 31))]
         var state = [1779033703,(996650629 + (1 << 31)),1013904242,(625997114 + (1 << 31)),1359893119,(453339276 + (1 << 31)),528734635,1541459225]
-        var data: int[] = []
+        let buffer = Array<int>()
         var index = 0
-        while index < source.len() { data.push(source[index]); index = index + 1 }
-        data.push(128)
-        while data.len() % 64 != 56 { data.push(0) }
+        while index < source.len() { buffer.append(source[index]); index = index + 1 }
+        buffer.append(128)
+        while buffer.count() % 64 != 56 { buffer.append(0) }
         var shift = 56
         while shift >= 0 {
-            data.push(((source.len() * 8) >> shift) & 255)
+            buffer.append(((source.len() * 8) >> shift) & 255)
             shift = shift - 8
         }
+        let data = buffer.takeElements()
+        var words = Array.filled(64,0)
         var offset = 0
         while offset < data.len() {
-            var words: int[] = []
             var round = 0
             while round < 16 {
                 let pos = offset + round * 4
-                words.push((data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3])
+                words[round] = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3]
                 round = round + 1
             }
             while round < 64 {
@@ -43,7 +45,7 @@ class PackageDigest {
                 let y = words[round - 2]
                 let low = rotate(x, 7) ^ rotate(x, 18) ^ (x >> 3)
                 let high = rotate(y, 17) ^ rotate(y, 19) ^ (y >> 10)
-                words.push((words[round - 16] + low + words[round - 7] + high) & mask())
+                words[round] = (words[round - 16] + low + words[round - 7] + high) & mask()
                 round = round + 1
             }
             var a = state[0]
@@ -72,26 +74,24 @@ class PackageDigest {
                 round = round + 1
             }
             let block = [a,b,c,d,e,f,g,h]
-            var next: int[] = []
             index = 0
             while index < 8 {
-                next.push((state[index] + block[index]) & mask())
+                state[index] = (state[index] + block[index]) & mask()
                 index = index + 1
             }
-            state = next
             offset = offset + 64
         }
-        var result: int[] = []
+        let result = Array<int>()
         index = 0
         while index < 8 {
             shift = 28
             while shift >= 0 {
                 let digit = (state[index] >> shift) & 15
-                if digit < 10 { result.push(48 + digit) } else { result.push(87 + digit) }
+                if digit < 10 { result.append(48 + digit) } else { result.append(87 + digit) }
                 shift = shift - 4
             }
             index = index + 1
         }
-        return bytesText(result)
+        return bytesText(result.takeElements())
     }
 }

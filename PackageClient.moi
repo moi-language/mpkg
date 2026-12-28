@@ -1,5 +1,6 @@
 package mpkg
 
+import moilang.library.collections.array.Array
 import moilang.library.io.Console
 import moilang.library.runtime.files.Files
 import moilang.library.runtime.variables.EnvironmentVariables
@@ -181,14 +182,17 @@ class PackageClient {
             let project = Project("")
             if !project.load() || project.manifest != "mpkg.yaml" { return this.error("expected mpkg.yaml") }
             let fields = PackageCatalog().split(this.direct(""),32)
-            var release = ["publish",project.root,project.version]
-            if args.len() == 1 { release.push(project.entry()) }
+            let release = Array<string>()
+            release.append("publish")
+            release.append(project.root)
+            release.append(project.version)
+            if args.len() == 1 { release.append(project.entry()) }
             var i = 2
             while i < args.len() {
-                release.push(args[i])
+                release.append(args[i])
                 i = i + 1
             }
-            return this.publisher().change(release,fields)
+            return this.publisher().change(release.takeElements(),fields)
         }
         if command == "publish" && args.len() >= 4 && args.len() <= 67 {
             if Files.exists("mpkg.yaml") && !Project("").load() { return this.error("invalid mpkg.yaml") }
@@ -197,7 +201,7 @@ class PackageClient {
         }
         if command == "fetch" || (command == "add" && (args.len() == 2 || args.len() == 3)) || (command == "update" && args.len() == 1) {
             if Files.exists("mpkg.yaml") && !Project("").load() { return this.error("invalid mpkg.yaml") }
-            if !Files.exists("moislang.properties") { return this.error("missing moislang.properties") }
+            if !Project.hasProperties("") { return this.error("missing moilang.properties") }
             if command == "fetch" { return this.fetchCommand(args) }
             if command == "add" && args.len() == 2 {
                 if !PackageCatalog().validName(args[1]) { return this.error("invalid package name") }

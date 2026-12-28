@@ -1,5 +1,7 @@
 package mpkg
 
+import moilang.library.collections.array.Array
+import mpkg.Project
 import mpkg.PackageCatalog
 import mpkg.PackageDigest
 import mpkg.PackageLock
@@ -35,13 +37,13 @@ class MonInstaller {
 
     public method install(path: string): int {
         let home = EnvironmentVariables.get("HOME")
-        if home == "" || !Files.exists("moislang.properties") { return this.fail("expected HOME and a project directory") }
+        if home == "" || !Project.hasProperties("") { return this.fail("expected HOME and a project directory") }
         if !Strings.endsWith(path,".mon") { return this.fail("expected a .mon file") }
         let name = textBytes(path)
-        var stem: int[] = []
+        let stem = Array<int>()
         var i = 0
-        while i + 4 < name.len() { stem.push(name[i]); i = i + 1 }
-        let source = bytesText(stem) + ".mlbc"
+        while i + 4 < name.len() { stem.append(name[i]); i = i + 1 }
+        let source = bytesText(stem.takeElements()) + ".mlbc"
         if !Files.exists(path) || !Files.exists(source) { return this.fail("missing .mon or .mlbc file") }
         let dictionary = Files.readBytes(path)
         let image = Files.readBytes(source)

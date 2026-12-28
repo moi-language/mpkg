@@ -11,7 +11,7 @@ import mpkg.PackageDigest
 // Leave the final application available for an independent offline compiler run.
 func main(): int {
     if EnvironmentVariables.get("MOIL_REGISTRY") != "registry" || Files.exists("registry/index") ||
-       Files.exists("Main.moi") || Files.exists("moislang.properties") ||
+       Files.exists("Main.moi") || Files.exists("moilang.properties") ||
        Files.exists("mod.deps") || Files.exists("mod.lock") ||
        Files.exists("Values.moi") || Files.exists("Answer.moi") || Files.exists("Extra.moi") { return 2 }
 
@@ -22,7 +22,7 @@ func main(): int {
     let app = "package example\nimport demo.math.Answer\nimport demo.math.Extra\nfunc main(): int { return Answer().value() + Extra().value() }\n"
     if !Files.writeText("Values.moi", base) || !Files.writeText("Answer.moi", source) ||
        !Files.writeText("Extra.moi", extra) || !Files.writeText("Main.moi", app) ||
-       !Files.writeText("moislang.properties", "root.package = example\n") { return 3 }
+       !Files.writeText("moilang.properties", "root.package = example\n") { return 3 }
 
     if client.run(["publish", "demo.base", "1.0.0", "Values.moi"]) != 0 { return 4 }
     if client.run(["publish", "demo.base", "1.0.0", "Values.moi"]) != 1 { return 5 }

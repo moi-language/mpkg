@@ -5,10 +5,10 @@ SOURCES := $(wildcard *.moi)
 
 all: mpkg.mlbc
 
-mpkg.mlbc: $(SOURCES) moislang.properties
+mpkg.mlbc: $(SOURCES) moilang.properties
 	"$(MOIL)" build Main.moi -o "$@"
 
-build/mpkg: $(SOURCES) moislang.properties
+build/mpkg: $(SOURCES) moilang.properties
 	mkdir -p build
 	"$(MOIL)" build Main.moi --native -o "$@"
 

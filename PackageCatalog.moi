@@ -1,6 +1,7 @@
 package mpkg
+import moilang.library.collections.array.Array
 
-// Adapted from moislang/moil. The resolver has no filesystem or network dependencies.
+// Adapted from moi-language/moil. The resolver has no filesystem or network dependencies.
 class PackageCatalog {
     public method sameString(left: string, right: string): bool {
         let a = textBytes(left)
@@ -56,20 +57,18 @@ class PackageCatalog {
     }
     public method split(value: string, separator: int): string[] {
         let data = textBytes(value)
-        var fields: string[] = []
-        var field: int[] = []
+        let fields = Array<string>()
+        let field = Array<int>()
         var index = 0
         while index <= data.len() {
             if index == data.len() || data[index] == separator || data[index] == 13 || (separator == 32 && (data[index] == 10 || data[index] == 9)) {
-                if field.len() > 0 { fields.push(bytesText(field)) }
-                var empty: int[] = []
-                field = empty
+                if field.count() > 0 { fields.append(bytesText(field.takeElements())) }
             } else {
-                field.push(data[index])
+                field.append(data[index])
             }
             index = index + 1
         }
-        return fields
+        return fields.takeElements()
     }
 
     public method version(value: string, constraint: bool): int {
@@ -242,17 +241,17 @@ class PackageCatalog {
     public method cyclic(rows: string[]): bool {
         var remaining = rows
         while remaining.len() > 0 {
-            var next: string[] = []
+            let next = Array<string>()
             var index = 0
             while index < remaining.len() {
                 let fields = split(remaining[index], 32)
                 var pos = 4
                 while pos < fields.len() && find(remaining, fields[pos], "") < 0 { pos = pos + 2 }
-                if pos < fields.len() { next.push(remaining[index]) }
+                if pos < fields.len() { next.append(remaining[index]) }
                 index = index + 1
             }
-            if next.len() == remaining.len() { return true }
-            remaining = next
+            if next.count() == remaining.len() { return true }
+            remaining = next.takeElements()
         }
         return false
     }

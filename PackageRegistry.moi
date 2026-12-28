@@ -1,5 +1,6 @@
 package mpkg
 
+import moilang.library.collections.array.Array
 import moilang.library.io.Console
 import moilang.library.runtime.files.Files
 import moilang.library.runtime.variables.EnvironmentVariables
@@ -40,12 +41,12 @@ class PackageRegistry {
         let data = textBytes(path)
         var start = data.len() - 4
         while start > 0 && data[start - 1] != 47 && data[start - 1] != 92 { start = start - 1 }
-        var name: int[] = []
+        let name = Array<int>()
         while start < data.len() - 4 {
-            name.push(data[start])
+            name.append(data[start])
             start = start + 1
         }
-        return bytesText(name)
+        return bytesText(name.takeElements())
     }
 
     private method packageMatches(source: string, name: string): bool {
@@ -79,7 +80,10 @@ class PackageRegistry {
         if !this.transport.exists(index) { return this.requestFile("index") }
         let content = this.transport.read(index)
         if this.transport.failed() { return false }
+        let active = Array<string>()
         let entries = this.catalog.split(content, 10)
+        this.rows = Array.filled(entries.len(),"")
+        this.withdrawnRows = Array.filled(entries.len(),false)
         var i = 0
         while i < entries.len() {
             let entry = entries[i]
@@ -87,19 +91,25 @@ class PackageRegistry {
             var row = entry
             if withdrawn {
                 let data = textBytes(entry)
-                var rest: int[] = []
+                let rest = Array<int>()
                 var j = 2
-                while j < data.len() { rest.push(data[j]); j = j + 1 }
-                row = bytesText(rest)
+                while j < data.len() { rest.append(data[j]); j = j + 1 }
+                row = bytesText(rest.takeElements())
             }
             if !this.catalog.validRow(row) { return false }
             let fields = this.catalog.split(row, 32)
-            if this.catalog.find(rows, fields[0], fields[1]) >= 0 { return false }
-            this.rows.push(row)
-            this.withdrawnRows.push(withdrawn)
-            if !withdrawn { this.available.push(row) }
+            var prior = 0
+            while prior < i {
+                let pair = this.catalog.split(rows[prior],32)
+                if pair[0] == fields[0] && pair[1] == fields[1] { return false }
+                prior = prior + 1
+            }
+            this.rows[i] = row
+            this.withdrawnRows[i] = withdrawn
+            if !withdrawn { active.append(row) }
             i = i + 1
         }
+        this.available = active.takeElements()
         return true
     }
 
@@ -154,8 +164,8 @@ class PackageRegistry {
         let release = args[2]
         var symbols = ""
         var hashes = ""
-        var files: string[] = []
-        var sources: string[] = []
+        let files = Array<string>()
+        let sources = Array<string>()
         let store = PackageLock()
         var i = 3
         while i < args.len() {
@@ -170,8 +180,8 @@ class PackageRegistry {
             if i > 3 { symbols = symbols + ","; hashes = hashes + "," }
             symbols = symbols + symbol
             hashes = hashes + hash
-            files.push(this.path(store.blob(symbol, hash)))
-            sources.push(source)
+            files.append(this.path(store.blob(symbol, hash)))
+            sources.append(source)
             i = i + 1
         }
         var row = name + " " + release + " " + symbols + " " + hashes
@@ -181,19 +191,24 @@ class PackageRegistry {
             i = i + 1
         }
         if !this.catalog.validRow(row) { return this.error("invalid exports or dependencies") }
-        var candidates = available
-        candidates.push(row)
+        var candidates = Array.filled(available.len() + 1,"")
+        i = 0
+        while i < available.len() {
+            candidates[i] = available[i]
+            i = i + 1
+        }
+        candidates[i] = row
         if this.catalog.resolve(candidates, name + " " + release) == "" {
             return this.error("unresolvable or cyclic package dependencies")
         }
         i = 0
-        while i < files.len() {
-            if this.transport.exists(files[i]) {
-                let existing = this.transport.read(files[i])
-                if this.transport.failed() || !this.catalog.sameString(existing, sources[i]) {
+        while i < files.count() {
+            if this.transport.exists(files.at(i,"")) {
+                let existing = this.transport.read(files.at(i,""))
+                if this.transport.failed() || !this.catalog.sameString(existing, sources.at(i,"")) {
                     return this.error("existing source hash mismatch")
                 }
-            } else if this.transport.failed() || !this.transport.write(files[i], sources[i]) {
+            } else if this.transport.failed() || !this.transport.write(files.at(i,""), sources.at(i,"")) {
                 return this.error("failed to publish source")
             }
             i = i + 1

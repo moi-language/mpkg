@@ -1,5 +1,6 @@
 package mpkg
 
+import moilang.library.collections.array.Array
 import moilang.library.runtime.variables.EnvironmentVariables
 import moilang.library.text.Strings
 
@@ -50,13 +51,13 @@ class RegistryHttp {
     }
 
     private method slice(bytes: int[], first: int, last: int): string {
-        var result: int[] = []
+        let result = Array<int>()
         var i = first
         while i < last {
-            result.push(bytes[i])
+            result.append(bytes[i])
             i = i + 1
         }
-        return bytesText(result)
+        return bytesText(result.takeElements())
     }
 
     private method request(path: string, value: string, writing: bool): string {
@@ -68,42 +69,48 @@ class RegistryHttp {
             if !Strings.endsWith(root, "/") { prefix = root + "/" }
             if !Strings.startsWith(path, prefix) { return "" }
         }
-        var args = ["-q", "--silent", "--globoff", "--proto", "=https,http",
+        let initial = ["-q", "--silent", "--globoff", "--proto", "=https,http",
                     "--max-time", "30", "--max-filesize", "2097152", "--url", path]
+        let args = Array<string>()
+        var index = 0
+        while index < initial.len() {
+            args.append(initial[index])
+            index = index + 1
+        }
         if signed {
-            args.push("--variable")
-            args.push("%MOIL_BKTREGISTRY_ACCESS_KEY_ID")
-            args.push("--variable")
-            args.push("%MOIL_BKTREGISTRY_SECRET_ACCESS_KEY")
-            args.push("--expand-user")
-            args.push("{{MOIL_BKTREGISTRY_ACCESS_KEY_ID}}:{{MOIL_BKTREGISTRY_SECRET_ACCESS_KEY}}")
-            args.push("--aws-sigv4")
-            args.push("aws:amz:auto:s3")
+            args.append("--variable")
+            args.append("%MOIL_BKTREGISTRY_ACCESS_KEY_ID")
+            args.append("--variable")
+            args.append("%MOIL_BKTREGISTRY_SECRET_ACCESS_KEY")
+            args.append("--expand-user")
+            args.append("{{MOIL_BKTREGISTRY_ACCESS_KEY_ID}}:{{MOIL_BKTREGISTRY_SECRET_ACCESS_KEY}}")
+            args.append("--aws-sigv4")
+            args.append("aws:amz:auto:s3")
         }
         if writing {
             if indexPath == "" || condition == "" { return "" }
             if signed {
-                args.push("--request")
-                args.push("PUT")
+                args.append("--request")
+                args.append("PUT")
             } else {
-                args.push("--variable")
-                args.push("%MOIL_REGISTRY_TOKEN")
-                args.push("--expand-header")
-                args.push("Authorization: Bearer {{MOIL_REGISTRY_TOKEN}}")
+                args.append("--variable")
+                args.append("%MOIL_REGISTRY_TOKEN")
+                args.append("--expand-header")
+                args.append("Authorization: Bearer {{MOIL_REGISTRY_TOKEN}}")
             }
-            args.push("--data-binary")
-            args.push("@-")
-            args.push("--header")
-            args.push("Content-Type: application/octet-stream")
-            args.push("--header")
-            if path == indexPath { args.push(condition) }
-            else { args.push("If-None-Match: *") }
+            args.append("--data-binary")
+            args.append("@-")
+            args.append("--header")
+            args.append("Content-Type: application/octet-stream")
+            args.append("--header")
+            if path == indexPath { args.append(condition) }
+            else { args.append("If-None-Match: *") }
         }
-        args.push("--write-out")
-        if !writing && path == indexPath { args.push("\n%header{etag}\n%{http_code}") }
-        else { args.push("%{http_code}") }
+        args.append("--write-out")
+        if !writing && path == indexPath { args.append("\n%header{etag}\n%{http_code}") }
+        else { args.append("%{http_code}") }
         let send = exchange
-        return send(args, value)
+        return send(args.takeElements(), value)
     }
 
     public method exists(path: string): bool {
