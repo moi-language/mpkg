@@ -195,7 +195,7 @@ class PackageClient {
         }
         if command == "fetch" || (command == "add" && (args.len() == 2 || args.len() == 3)) || (command == "update" && args.len() == 1) {
             if Files.exists("mpkg.yaml") && !Project("").load() { return this.error("invalid mpkg.yaml") }
-            if !Files.exists("moislang.properties") { return this.error("missing moislang.properties") }
+            if !Project.hasProperties("") { return this.error("missing moilang.properties") }
             if command == "fetch" { return this.fetchCommand(args) }
             if command == "add" && args.len() == 2 {
                 if !PackageCatalog().validName(args[1]) { return this.error("invalid package name") }

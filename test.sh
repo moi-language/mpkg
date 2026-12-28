@@ -87,4 +87,12 @@ printf 'formatVersion: 1\nrootPackage: app\ndependencies:\n  demo.base: "^1.0.0"
 printf 'other 1.0.0\n' >mod.deps
 if mpkg fetch; then exit 1; fi
 grep -Fxq 'other 1.0.0' mod.deps
+for file in moilang.properties moislang.properties; do
+    mkdir "$work/$file-dir"
+    cd "$work/$file-dir"
+    printf 'formatVersion: 1\nrootPackage: app\n' >mpkg.yaml
+    printf 'custom\n' >"$file"
+    if mpkg fetch --offline; then exit 1; fi
+    grep -Fxq 'custom' "$file"
+done
 echo 'mpkg contracts passed'

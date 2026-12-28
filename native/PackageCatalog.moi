@@ -1,6 +1,6 @@
 package mpkg
 
-// Adapted from moislang/moil. The resolver has no filesystem or network dependencies.
+// Adapted from moi-language/moil. The resolver has no filesystem or network dependencies.
 class PackageCatalog {
     public method sameString(left: string, right: string): bool {
         let a = textBytes(left)

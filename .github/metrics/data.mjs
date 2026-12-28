@@ -1,6 +1,14 @@
 // GitHub Actions adapter only. No dependencies in the package manager.
 import assert from 'node:assert/strict'
 
+export const moilRepository = 'moi-language/moil'
+
+export function verifyRun(run, id, attempt, sha, preview = false) {
+  assert((run.status === 'completed' || preview) && String(run.id) === id && String(run.run_attempt) === attempt &&
+    run.head_sha === sha && run.head_repository.full_name === moilRepository &&
+    run.path === '.github/workflows/native-c.yml' && ['push','release','workflow_run'].includes(run.event))
+}
+
 export function inventory(index, observedAt) {
   const names = new Set(), versions = new Set()
   const namePattern = /^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/

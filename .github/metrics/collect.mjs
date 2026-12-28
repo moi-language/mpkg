@@ -3,7 +3,7 @@ import {mkdtempSync,writeFileSync,unlinkSync,rmdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
-import {inventory, benchmark, parseReport} from './data.mjs'
+import {inventory, benchmark, parseReport, verifyRun, moilRepository} from './data.mjs'
 
 const env = process.env
 function read(url, token, limit = 1048576) {
@@ -17,7 +17,7 @@ function read(url, token, limit = 1048576) {
   return execFileSync('curl',[...args,url],{input,maxBuffer:limit,env:{PATH:env.PATH}})
 }
 function github(path) {
-  return JSON.parse(read('https://api.github.com/repos/moislang/moil/' + path,env.GH_TOKEN))
+  return JSON.parse(read('https://api.github.com/repos/' + moilRepository + '/' + path,env.GH_TOKEN))
 }
 function member(zip, name) {
   const dir = mkdtempSync(tmpdir() + '/metrics-')
@@ -52,9 +52,7 @@ if (process.argv[2] === 'registry') {
   const path = 'actions/runs/' + id
   const run = github(path + '/attempts/' + attempt)
   const preview = process.argv[2] === '--preview'
-  assert((run.status === 'completed' || preview) && String(run.id) === id && String(run.run_attempt) === attempt &&
-    run.head_sha === sha && run.head_repository.full_name === 'moislang/moil' &&
-    run.path === '.github/workflows/native-c.yml' && ['push','release','workflow_run'].includes(run.event))
+  verifyRun(run,id,attempt,sha,preview)
   const artifacts = github(path + '/artifacts?per_page=100')
   assert(artifacts.total_count <= 100)
   const rows = []
@@ -66,7 +64,7 @@ if (process.argv[2] === 'registry') {
       assert(tag && github('releases/tags/' + tag).published_at && github('commits/' + tag).sha === sha)
       run.releaseTag = tag
     }
-    const zip = read('https://api.github.com/repos/moislang/moil/actions/artifacts/' + item.id + '/zip',env.GH_TOKEN,8388608)
+    const zip = read('https://api.github.com/repos/' + moilRepository + '/actions/artifacts/' + item.id + '/zip',env.GH_TOKEN,8388608)
     assert.equal('sha256:' + createHash('sha256').update(zip).digest('hex'),item.digest)
     const csv = member(zip,'analytics.csv')
     const expected = createHash('sha256').update(csv).digest('hex') + '  analytics.csv'

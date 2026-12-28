@@ -109,8 +109,7 @@ class ProjectText {
     }
 
     public method propertiesName(): int[] {
-        // moislang.properties
-        return [109, 111, 105, 115, 108, 97, 110, 103, 46, 112, 114, 111, 112, 101, 114, 116, 105, 101, 115]
+        return textBytes("moilang.properties")
     }
 
     public method fileExists(path: int[]): bool {

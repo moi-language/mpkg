@@ -50,7 +50,7 @@ class ProjectCommands {
         }
         let path = folder + "mpkg.yaml"
         let main = folder + "Main.moi"
-        if Files.exists(folder + "moislang.properties") || Files.exists(path) || Files.exists(main) { return this.error("project files already exist") }
+        if Project.hasProperties(folder) || Files.exists(path) || Files.exists(main) { return this.error("project files already exist") }
         let yaml = "formatVersion: 1\nname: " + Yaml.quote(name) + "\nversion: \"0.1.0\"\nrootPackage: " + Yaml.quote(root) + "\nsourceDir: \".\"\n"
         if !Files.writeText(path,yaml) || !Project(folder).load() { return this.error("cannot prepare " + path) }
         if !Files.writeText(main,"package " + root + "\n\nfunc main(): int { return 0 }\n") { return this.error("cannot write " + main) }
