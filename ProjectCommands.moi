@@ -149,16 +149,15 @@ class ProjectCommands {
         else { output = output + "\nmembers:" }
         var i = 0
         while i < this.members.len() {
-            let member = this.members[i]
             if this.plan {
-                let args = this.invocation(command,member)
+                let args = this.invocation(command,this.members[i])
                 output = output + "\n  - - " + Yaml.quote(args[0])
                 var j = 1
                 while j < args.len() {
                     output = output + "\n    - " + Yaml.quote(args[j])
                     j = j + 1
                 }
-            } else { output = output + "\n" + member.metadata() }
+            } else { output = output + "\n" + this.members[i].metadata() }
             i = i + 1
         }
         if textBytes(output).len() > 1048576 { return this.error("project information too large") }
@@ -177,11 +176,10 @@ class ProjectCommands {
         }
         var i = 0
         while i < this.members.len() {
-            let member = this.members[i]
-            if command != "metadata" && command != "test" && !Files.exists(member.entry()) {
-                return this.error("missing " + member.entry())
+            if command != "metadata" && command != "test" && !Files.exists(this.members[i].entry()) {
+                return this.error("missing " + this.members[i].entry())
             }
-            if PackageClient().fetchAt(member.folder,this.offline,this.locked) != 0 { return 1 }
+            if PackageClient().fetchAt(this.members[i].folder,this.offline,this.locked) != 0 { return 1 }
             i = i + 1
         }
         if command == "metadata" || this.plan { return this.describe(command) }
@@ -189,10 +187,9 @@ class ProjectCommands {
         if !Strings.startsWith(compiler,"/") { return this.error("set MOIL to an absolute compiler path or use --plan") }
         i = 0
         while i < this.members.len() {
-            let member = this.members[i]
             let output = EnvironmentVariables.get("MPKG_RUN_IMAGE")
             if command == "run" && output != "" {
-                let built = CheckedProcess().run(compiler,["build",member.entry(),"-o",output])
+                let built = CheckedProcess().run(compiler,["build",this.members[i].entry(),"-o",output])
                 if !built.isSuccess() { return this.error("cannot launch Moil") }
                 if built.valueOr(1) != 0 { return built.valueOr(1) }
                 var launch: string[] = [output,"run"]
@@ -203,7 +200,7 @@ class ProjectCommands {
                 }
                 return CheckedProcess().run(compiler,launch).valueOr(1)
             }
-            let status = CheckedProcess().run(compiler,this.invocation(command,member))
+            let status = CheckedProcess().run(compiler,this.invocation(command,this.members[i]))
             if !status.isSuccess() { return this.error("cannot launch Moil on this host, use --plan") }
             if status.valueOr(1) != 0 { return status.valueOr(1) }
             i = i + 1
