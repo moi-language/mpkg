@@ -1,0 +1,54 @@
+name: Moil metrics
+on:
+  repository_dispatch:
+    types: [moil-metrics-v1]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Moil run ID (blank for registry only)
+        type: string
+      attempt:
+        description: Moil attempt number
+        type: string
+        default: '1'
+      revision:
+        description: Full Moil commit SHA
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ingest:
+    if: github.repository == 'moislang/mpkg' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ACCOUNT: ${{ vars.MOIL_METRICS_ACCOUNT_ID }}
+      DATABASE: ${{ vars.MOIL_METRICS_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node .github/metrics/test.mjs
+        id: validate
+      - name: Count public registry packages and versions
+        env:
+          D1_TOKEN: ${{ secrets.MOIL_METRICS_D1_TOKEN }}
+        run: node .github/metrics/collect.mjs registry
+      - name: Verify and ingest benchmark reports even if registry is unavailable
+        if: >-
+          !cancelled() && steps.validate.outcome == 'success' &&
+          (github.event_name == 'repository_dispatch' || inputs.run_id != '')
+        env:
+          RUN_ID: ${{ github.event.client_payload.run_id || inputs.run_id }}
+          ATTEMPT: ${{ github.event.client_payload.attempt || inputs.attempt }}
+          REVISION: ${{ github.event.client_payload.revision || inputs.revision }}
+          GH_TOKEN: ${{ secrets.MOIL_METRICS_READ_TOKEN || github.token }}
+          D1_TOKEN: ${{ secrets.MOIL_METRICS_D1_TOKEN }}
+        run: node .github/metrics/collect.mjs
