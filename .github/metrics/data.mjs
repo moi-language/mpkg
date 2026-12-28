@@ -63,6 +63,9 @@ export function parseReport(csv, run, artifact) {
 
 export function benchmark(run, rows) {
   assert(rows.length <= 45 && new Set(rows.map(r=>[r.target,r.level,r.workload].join('/'))).size === rows.length)
-  return {sql: 'INSERT INTO benchmark_runs VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(run_id,attempt) DO NOTHING',
+  return {sql: `INSERT INTO benchmark_runs VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(run_id,attempt) DO UPDATE SET conclusion=excluded.conclusion, reports=excluded.reports
+    WHERE benchmark_runs.conclusion='pending' AND benchmark_runs.revision=excluded.revision
+      AND json_array_length(excluded.reports) >= json_array_length(benchmark_runs.reports)`,
     params: [run.id,run.run_attempt,run.head_sha,run.head_branch,run.event,run.created_at,run.conclusion,JSON.stringify(rows)]}
 }

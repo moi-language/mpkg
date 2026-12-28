@@ -21,11 +21,14 @@ const csv = [header,prefix+'scalar,exploratory,pass,100,322638,1,2,3,1,2,3,10000
   prefix+'array,exploratory,miss,100,809917188,2,3,4,1,2,3,2000000,1800000,2100000,unmeasured',
   prefix+'audio,exploratory,error,,,,,,,,,,,,unmeasured'].join('\n')
 const rows = parseReport(csv,run,artifact)
+write(benchmark({...run,conclusion:'pending'},[]))
 for (const bad of [csv.replace('pass','miss'),csv.replace('322638','0'),csv.replace('100,1','100,2'),csv.replace('audio','array')])
   assert.throws(()=>parseReport(bad,run,artifact))
 assert.throws(()=>benchmark(run,rows.concat(rows)))
 write(benchmark(run,rows))
 write(benchmark(run,rows))
+write(benchmark({...run,conclusion:'pending'},[]))
+assert.equal(db.prepare('SELECT conclusion FROM benchmark_runs').get().conclusion,'failure')
 assert.equal(db.prepare('SELECT count(*) AS n FROM benchmark_dashboard').get().n,3)
 write(benchmark({...run, run_attempt:2},[]))
 assert.deepEqual(db.prepare('SELECT reported,missing,passed,missed,errors FROM benchmark_coverage ORDER BY attempt').all().map(Object.values),

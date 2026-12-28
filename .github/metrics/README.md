@@ -36,4 +36,7 @@ Use `node .github/metrics/collect.mjs registry --preview` for a read-only
 inventory and `RUN_ID=... ATTEMPT=1 REVISION=... node .github/metrics/collect.mjs --preview`
 with GitHub read access for artifact validation. Local preview uses the
 authenticated GitHub CLI when GH_TOKEN is unset. It prints the parameterized
-request to stdout and never sends that request to D1.
+request to stdout and never sends that request to D1. Preview can inspect
+an unfinished run. Such snapshots carry the conclusion `pending` and exit
+unsuccessfully for incomplete coverage. A completed delivery can replace a
+pending snapshot of the same revision without losing observations.

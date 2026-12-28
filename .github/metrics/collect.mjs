@@ -51,7 +51,8 @@ if (process.argv[2] === 'registry') {
   assert(/^[1-9]\d{0,14}$/.test(id) && /^[1-9]\d{0,5}$/.test(attempt) && /^[a-f0-9]{40}$/.test(sha))
   const path = 'actions/runs/' + id
   const run = github(path + '/attempts/' + attempt)
-  assert(run.status === 'completed' && String(run.id) === id && String(run.run_attempt) === attempt &&
+  const preview = process.argv[2] === '--preview'
+  assert((run.status === 'completed' || preview) && String(run.id) === id && String(run.run_attempt) === attempt &&
     run.head_sha === sha && run.head_repository.full_name === 'moislang/moil' &&
     run.path === '.github/workflows/native-c.yml' && ['push','release','workflow_run'].includes(run.event))
   const artifacts = github(path + '/artifacts?per_page=100')
@@ -72,8 +73,9 @@ if (process.argv[2] === 'registry') {
     assert(member(zip,'SHA256SUMS').toString().split('\n').includes(expected))
     rows.push(...parseReport(csv.toString(),run,item.name))
   }
+  if (run.status !== 'completed') run.conclusion = 'pending'
   const payload = benchmark(run,rows)
-  if (process.argv[2] === '--preview') console.log(JSON.stringify(payload))
+  if (preview) console.log(JSON.stringify(payload))
   else await persist(payload)
   console.error('Verified benchmark rows:',rows.length)
   assert.equal(rows.length,45,'Incomplete run. Inspect upstream jobs before replay.')
