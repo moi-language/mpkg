@@ -1,0 +1,57 @@
+package mpkg
+
+import mpkg.CompiledLibrary
+import mpkg.GitHubLogin
+import mpkg.RegistryStore
+import moilang.library.runtime.Runtime
+
+// The standalone bootstrap client uses the native registry ABI directly.
+class SessionHost {
+    public method workspace(): string { return "" }
+    public method stage(directory: string, input: string, state: string): bool { return false }
+
+    public method folder(): string {
+        let home = Runtime.environment("HOME")
+        let bytes = textBytes(home)
+        if bytes.len() == 0 || bytes[0] != 47 { return "" }
+        return home + "/.moilang/auth"
+    }
+
+    public method read(path: string): string {
+        let store = RegistryStore()
+        return store.contents(path)
+    }
+
+    public method prepare(folder: string): bool {
+        let runner = CompiledLibrary()
+        return folder != "" && runner.launch("/bin/test",["-L",folder]) == 1 &&
+            runner.launch("/bin/test",["-L",folder + "/official.session"]) == 1 &&
+            runner.launch("/bin/test",["-L",folder + "/official.session.next"]) == 1 &&
+            runner.launch("/bin/mkdir",["-p",folder]) == 0 &&
+            runner.launch("/bin/chmod",["700",folder]) == 0
+    }
+
+    public method save(path: string, token: string): bool {
+        let runner = CompiledLibrary()
+        let store = RegistryStore()
+        return registryIO("L" + path + ".lock") == "1" && store.replace(path,textBytes(token)) &&
+            runner.launch("/bin/chmod",["600",path]) == 0
+    }
+
+    public method remove(path: string): bool {
+        let runner = CompiledLibrary()
+        return runner.launch("/bin/rm",["-f",path]) == 0
+    }
+
+    public method wait(delay: string): bool {
+        let runner = CompiledLibrary()
+        return runner.launch("/bin/sleep",[delay]) == 0
+    }
+
+    public method request(route: string, option: string, data: string): string {
+        var url = "https://mpkg.aggitech.com/v1" + route
+        if route == "/login/device/code" || route == "/login/oauth/access_token" { url = "https://github.com" + route }
+        let github = GitHubLogin()
+        return github.capture("/usr/bin/curl",["-q","--silent","--globoff","--proto","=https","--max-time","30","--max-filesize","4096",option,"@-","--request","POST","--write-out","\\n%{http_code}","--url",url],data)
+    }
+}

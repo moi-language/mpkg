@@ -7,7 +7,7 @@ all: $(BUILD_DIR)/mpkg
 
 # This preview's registry client uses the native toolchain's host ABI.
 # Keep the trusted input set explicit and exclude all fixture programs.
-CLIENT_SOURCES := RegistryOrigin.moi CompiledLibrary.moi LibraryRegistry.moi GitHubLogin.moi Main.moi PackageCatalog.moi \
+CLIENT_SOURCES := ../OfficialSession.moi SessionHost.moi RegistryOrigin.moi CompiledLibrary.moi LibraryRegistry.moi GitHubLogin.moi Main.moi PackageCatalog.moi \
     PackageDigest.moi PackageLock.moi PackageManager.moi ProjectProperties.moi \
     ProjectReport.moi ProjectText.moi RegistryHttp.moi RegistryStore.moi
 

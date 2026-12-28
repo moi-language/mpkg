@@ -4,10 +4,28 @@ The SDK client installs a local MON/MlBC pair with `mpkg install File.mon`.
 The POSIX and Windows installers support this workflow with Moil preview.13.
 Run the application with `mpkg run --locked --offline`. The project keeps
 its dictionaries in `libs/` and caches bytecode under `~/.moilang/mlbc/`.
-For GitHub publication and the native library tools, see the
+For the additional native library tools, see the
 [native client](native/README.md). Build it separately with `make -C native test`
 using a compiler with the native host ABI. Its integration tests write only
 to an isolated registry.
+
+## Sign in to the official registry
+
+Run `mpkg login` and enter the displayed code at https://github.com/login/device.
+Use `mpkg whoami` to check the account and `mpkg logout` to revoke the session.
+The SDK launchers and native binaries share a 24-hour registry credential
+in `~/.moilang/auth/official.session`. If the registry cannot reach the GitHub
+device endpoint, the CLI signs in directly and sends the grant in memory
+for verification by the
+Worker. Public reads require no account. Use the SDK launcher for these
+commands because the bytecode VM needs host HTTP and file permissions.
+
+Approved owners submit a public commit with
+`mpkg publish <package> <version> <full-commit-sha>`. A queued submission
+requires review. Retry logout after a network failure. A new login replaces
+the local file, so log out first to revoke an existing grant immediately.
+Run `sh test-session.sh` with a native Moil toolchain to exercise both
+native clients using an isolated transport.
 
 ## Install from this checkout
 
