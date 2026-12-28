@@ -7,6 +7,10 @@ import {inventory, benchmark, parseReport} from './data.mjs'
 
 const env = process.env
 function read(url, token, limit = 1048576) {
+  const api = 'https://api.github.com/'
+  if (!token && process.argv[2] === '--preview' && url.startsWith(api)) {
+    return execFileSync('gh',['api',url.slice(api.length)],{maxBuffer:limit,timeout:45000})
+  }
   const args = ['-fsSL','--proto','=https','--max-time','45','--max-filesize',String(limit)]
   if (token) args.push('-H','@-')
   const input = token ? 'Authorization: Bearer ' + token + '\n' : ''
@@ -69,7 +73,8 @@ if (process.argv[2] === 'registry') {
     rows.push(...parseReport(csv.toString(),run,item.name))
   }
   const payload = benchmark(run,rows)
-  if (process.argv[2] !== '--preview') await persist(payload)
-  console.log('Verified benchmark rows:',rows.length)
+  if (process.argv[2] === '--preview') console.log(JSON.stringify(payload))
+  else await persist(payload)
+  console.error('Verified benchmark rows:',rows.length)
   assert.equal(rows.length,45,'Incomplete run. Inspect upstream jobs before replay.')
 }

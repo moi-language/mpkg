@@ -27,5 +27,8 @@ assert.throws(()=>benchmark(run,rows.concat(rows)))
 write(benchmark(run,rows))
 write(benchmark(run,rows))
 assert.equal(db.prepare('SELECT count(*) AS n FROM benchmark_dashboard').get().n,3)
+write(benchmark({...run, run_attempt:2},[]))
+assert.deepEqual(db.prepare('SELECT reported,missing,passed,missed,errors FROM benchmark_coverage ORDER BY attempt').all().map(Object.values),
+  [[3,42,1,1,1],[0,45,0,0,0]])
 assert.equal(db.prepare("SELECT moi_over_c FROM benchmark_dashboard WHERE workload='audio'").get().moi_over_c,null)
 console.log('PASS registry snapshots, dashboard queries, report identity, negative cases and replay')

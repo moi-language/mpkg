@@ -43,3 +43,15 @@ SELECT run_id, attempt, revision, ref, event, started_at, conclusion,
   json_extract(j.value,'$.lower_ppm') / 1000000.0 AS lower_ratio,
   json_extract(j.value,'$.upper_ppm') / 1000000.0 AS upper_ratio
 FROM benchmark_runs, json_each(reports) AS j;
+
+CREATE VIEW IF NOT EXISTS benchmark_coverage AS
+SELECT r.run_id, r.attempt, r.revision, r.ref, r.started_at, r.conclusion,
+       count(d.workload) AS reported,
+       45 - count(d.workload) AS missing,
+       count(*) FILTER (WHERE d.status='pass') AS passed,
+       count(*) FILTER (WHERE d.status='miss') AS missed,
+       count(*) FILTER (WHERE d.status='inconclusive') AS inconclusive,
+       count(*) FILTER (WHERE d.status='error') AS errors
+FROM benchmark_runs r LEFT JOIN benchmark_dashboard d
+  ON r.run_id=d.run_id AND r.attempt=d.attempt
+GROUP BY r.run_id,r.attempt;

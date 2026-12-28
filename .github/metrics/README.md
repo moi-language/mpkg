@@ -25,6 +25,7 @@ observation for each day.
 
 ```sql
 SELECT * FROM registry_daily ORDER BY day DESC LIMIT 30;
+SELECT * FROM benchmark_coverage ORDER BY started_at DESC LIMIT 30;
 SELECT started_at, revision, version, target, level, workload, status,
        moi_p50_us, moi_p95_us, moi_p99_us, c_p50_us, moi_over_c
 FROM benchmark_dashboard ORDER BY started_at DESC LIMIT 90;
@@ -33,4 +34,6 @@ FROM benchmark_dashboard ORDER BY started_at DESC LIMIT 90;
 Run `node .github/metrics/test.mjs` on Node 22.13+ for offline checks.
 Use `node .github/metrics/collect.mjs registry --preview` for a read-only
 inventory and `RUN_ID=... ATTEMPT=1 REVISION=... node .github/metrics/collect.mjs --preview`
-with GitHub read access for artifact validation.
+with GitHub read access for artifact validation. Local preview uses the
+authenticated GitHub CLI when GH_TOKEN is unset. It prints the parameterized
+request to stdout and never sends that request to D1.
